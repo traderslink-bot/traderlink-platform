@@ -1,19 +1,23 @@
 "use client";
 
 import Box from "@mui/material/Box";
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 
 import type { ScannerNewsItem } from "@/src/modules/scanner/live/contracts";
 
 import { ScannerRowNews } from "../scanner-news-drawer-context";
 import { ScannerPageChartButton } from "./scanner-page-ticker";
 
+import { ResultChartTimeframe } from "../scanner-result-chart-controls";
+
+export const CardToolsTimeframe = createContext(false);
+
 const touchMedia = "@media (max-width:899.95px), (pointer:coarse)";
 
-export function scannerToolColumnSx(allowAdd = false) {
+export function scannerToolColumnSx(allowAdd = false, expand = false) {
   return {
-    width: allowAdd ? 96 : 72,
-    [touchMedia]: { width: allowAdd ? 112 : 84 },
+    width: (allowAdd ? 96 : 72) + (expand ? 24 : 0),
+    [touchMedia]: { width: (allowAdd ? 112 : 84) + (expand ? 28 : 0) },
   };
 }
 
@@ -43,9 +47,14 @@ export function ScannerRowTools({ symbol, news, chart, showPageChartOnMobile }: 
   chart: ReactNode;
   showPageChartOnMobile?: boolean;
 }) {
-  return <Box data-scanner-row-tools sx={rowToolsSx}>
+  const withTimeframe = useContext(CardToolsTimeframe);
+  return <Box data-scanner-row-tools sx={withTimeframe ? {...rowToolsSx,gap:"2px",
+    "& > span:has(select)":{marginInlineStart:"var(--timeframe-offset, 4px)"},
+    [touchMedia]:{"--timeframe-offset":"8px","--scanner-tool-size":"44px","--scanner-tool-gap":"4px",gap:"4px",
+      "& > span:has(select)":{minWidth:44,minHeight:44,alignItems:"center",justifyItems:"center"}}} : rowToolsSx}>
     {chart}
-    <ScannerPageChartButton symbol={symbol} showOnMobile={showPageChartOnMobile}/>
+    <ScannerPageChartButton symbol={symbol} showOnMobile={showPageChartOnMobile || withTimeframe}/>
+    {withTimeframe && <ResultChartTimeframe symbol={symbol}/>}
     <ScannerRowNews news={news}/>
   </Box>;
 }

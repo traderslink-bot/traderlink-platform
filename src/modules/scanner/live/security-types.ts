@@ -6,6 +6,11 @@ export const SCANNER_SECURITY_TYPES = {
   WARRANT: "Warrants",
   RIGHT: "Rights",
   UNIT: "Units",
+  BENEFICIAL_INTEREST: "Shares of beneficial interest",
+  SUBORDINATE_VOTING: "Subordinate voting shares",
+  DEPOSITARY_UNIT: "Depositary receipts for partnership units",
+  NOTE: "Notes",
+  CLOSED_END_FUND: "Closed-end funds",
   ETF: "ETF",
 } as const;
 

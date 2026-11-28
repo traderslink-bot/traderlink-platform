@@ -21,7 +21,7 @@ it.each([DeclinesCard, WorkspaceDeclinesCard])("shows Top Losers only, keeps spr
     volume:100,dollarVolume:200,bid:null,ask:null,marketCap:1e6,dayHigh:3,dayLow:1,providerVolumeRatio:null};
   const book=new DeclineBook();book.evaluate({universe,session:"after_hours",now,snapshots:[base],floats:new Map()});
   const results=book.evaluate({universe,session:"after_hours",now:now+60000,snapshots:[{...base,price:.33,receivedAt:now+60000,volume:1000}],floats:new Map()});
-  const cardResults={...results,losers:results.losers.map(row=>({...row,spreadPercent:0.46,postMarketVolume:1000,drop:results.rapid[0]?.drop}))};
+  const cardResults={...results,losers:results.losers.map(row=>({...row,spreadPercent:0.46,dayVolume:2300,postMarketVolume:1000,drop:results.rapid[0]?.drop}))};
   const fetch=vi.fn();vi.stubGlobal("fetch",fetch);const chart=vi.fn();
   const container=document.createElement("div");document.body.append(container);root=createRoot(container);
   const haltByTicker=new Map([["AAA",{id:"halt-1",ticker:"AAA",market:"NASDAQ",haltTimeEt:"17:01:00",reasonCode:"LUDP",reason:"Volatility trading pause",quoteTimeEt:null,tradeTimeEt:null}]]);
@@ -34,9 +34,10 @@ it.each([DeclinesCard, WorkspaceDeclinesCard])("shows Top Losers only, keeps spr
   expect(table.textContent).toContain("-40%");expect(table.textContent).toContain("$0.3300");
   expect(table.textContent).toContain("0.46%");
   await act(async()=>table.querySelector('tbody tr')!.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
-  expect(table.textContent).toContain("Comparison price");expect(table.textContent).not.toContain("Back to pre-drop price");
-  expect(table.textContent).toContain("1K");
-  await act(async()=>(table.querySelector('[aria-label="Open AAA chart"]') as HTMLElement).click());
+  expect(table.querySelector('[data-scanner-expanded-chart="AAA"] [aria-label="AAA mini chart"]')).not.toBeNull();expect(table.textContent).not.toContain("Comparison price");expect(table.textContent).not.toContain("Back to pre-drop price");
+  const headers=[...table.querySelectorAll("thead th")].map(cell=>cell.textContent);
+  expect(table.querySelector("tbody tr")!.children[headers.indexOf("Vol")].textContent).toBe("2.3K");
+  await act(async()=>(table.querySelector('[aria-label="Open AAA chart only"]') as HTMLElement).click());
   expect(chart.mock.calls[0][0].symbol).toBe("AAA");
   expect(container.querySelector('[role="tab"]')).toBeNull();expect(container.textContent).not.toContain("Rapid Drops");expect(container.textContent).toContain("Top Losers Post Market");
   expect(container.querySelector('table[aria-label="Top Losers stocks"]')).not.toBeNull();
@@ -61,7 +62,7 @@ it("uses standard scanner alerts for an empty Top Losers list",async()=>{
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("No stocks currently qualify for this list.");
 });
 
-it.each([PremarketPullbacksCard, WorkspacePullbacksCard])("keeps the flagged HOD drop and shows precise spread in details (%#)",async(Card)=>{
+it.each([PremarketPullbacksCard, WorkspacePullbacksCard])("keeps the flagged HOD drop and fall time in table columns (%#)",async(Card)=>{
   const at="2026-11-11T16:35:24.000Z";
   const results={controls:DEFAULT_PREMARKET_PULLBACK_CONTROLS,total:1,missingReferenceCount:0,rows:[{
     symbol:"NCT",exchange:"NASDAQ" as const,company:"NCT",price:0.8505,premarketHigh:0.65,regularHigh:1.1101,
@@ -86,5 +87,6 @@ it.each([PremarketPullbacksCard, WorkspacePullbacksCard])("keeps the flagged HOD
   expect(row.children[headers.indexOf("Drop")].textContent).toBe("23%");
   expect(row.children[headers.indexOf("High")].textContent).toBe("$1.1101REG");
   await act(async()=>row.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true})));
-  expect(container.textContent).toContain("1.86%");
+  expect(row.children[headers.indexOf("Fall time")].textContent).toBe("30s");
+  expect(table.querySelector('[data-scanner-expanded-chart="NCT"] [aria-label="NCT mini chart"]')).not.toBeNull();
 });

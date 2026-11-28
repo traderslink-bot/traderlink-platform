@@ -1,6 +1,9 @@
 "use client";
 
 
+import { ResultChartTimeframe } from "./scanner-result-chart-controls";
+import { ScannerChartExpansionButton, ScannerPresetMiniChart, useExpandedScannerCharts } from "./scanner-preset-chart-view";
+import { ScannerViewSettings, type ScannerView } from "./scanner-stock-cards";
 import type { ScannerChartTarget } from "./scanner-chart-workspace";
 import { ScannerChartLaunchControls, useSideCardChartControls } from "./scanner-chart-launch-controls";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
@@ -72,10 +75,10 @@ export function tradeResumeHasPassedToday(tradeTimeEt:string,now=new Date()):boo
   const parts=Object.fromEntries(easternClockFormatter.formatToParts(now).map(part=>[part.type,part.value]));
   return `${parts.hour}:${parts.minute}:${parts.second}`>=tradeTimeEt.slice(0,8);
 }
-function CompactPrRow({article,exchange,float,older,onOpen,onOpenChart}:{article:Headline;exchange:"NASDAQ"|"NYSE"|"AMEX"|undefined;float:number|undefined;older:boolean;onOpen:(article:Headline)=>void;onOpenChart?:(row:ScannerChartTarget)=>void}){
+function CompactPrRow({chartView,article,exchange,float,older,onOpen,onOpenChart}:{chartView?:boolean;article:Headline;exchange:"NASDAQ"|"NYSE"|"AMEX"|undefined;float:number|undefined;older:boolean;onOpen:(article:Headline)=>void;onOpenChart?:(row:ScannerChartTarget)=>void}){
   const allowAdd=useSideCardChartControls();
-  return <Box sx={{borderTop:1,borderColor:"divider",display:"grid",gridTemplateColumns:onOpenChart?(allowAdd?"3.25rem minmax(0,1fr)":"2.25rem minmax(0,1fr)"):"minmax(0,1fr)",minHeight:42,minWidth:420}}>
-    {onOpenChart?<ScannerChartLaunchControls row={exchange?{symbol:article.ticker,exchange}:{symbol:article.ticker}} onOpenChart={onOpenChart}/>:null}
+  return <Box sx={{borderTop:1,borderColor:"divider",display:"grid",gridTemplateColumns:chartView?"auto minmax(0,1fr)":onOpenChart?(allowAdd?"3.25rem minmax(0,1fr)":"2.25rem minmax(0,1fr)"):"minmax(0,1fr)",minHeight:42,minWidth:420}}>
+    <Box sx={{display:"inline-flex",alignItems:"center"}}>{onOpenChart?<ScannerChartLaunchControls row={exchange?{symbol:article.ticker,exchange}:{symbol:article.ticker}} onOpenChart={onOpenChart}/>:null}{chartView && <ResultChartTimeframe symbol={article.ticker}/>}</Box>
     <ButtonBase aria-label={`Open ${article.ticker} article: ${article.headline}`} onClick={()=>onOpen(article)}
       sx={{display:"grid",gridTemplateColumns:"3.5rem minmax(0,1fr)",minHeight:42,px:0.5,py:0.45,textAlign:"left",width:"100%"}}>
       <Box sx={{alignSelf:"center",minWidth:0}}>
@@ -144,7 +147,15 @@ export function useMarketEventsData(haltsManaged=true, enabled=true) {
   return {articles,headlinesUnavailable,setArticles,dates,setDates,floatByTicker,exchangeByTicker,halts,compactArticles};
 }
 
-export function ScreenerPressReleaseBoard({onOpenChart,managedActiveHalts,haltSourceUnavailable,data,compact=false}:{onOpenChart?:(row:ScannerChartTarget)=>void;managedActiveHalts?:readonly ScannerActiveHalt[];haltSourceUnavailable?:boolean;data:ReturnType<typeof useMarketEventsData>;compact?:boolean}){
+export function ScreenerPressReleaseBoard({onOpenChart,managedActiveHalts,haltSourceUnavailable,data,compact=false,view: controlledView,onViewChange}:{onOpenChart?:(row:ScannerChartTarget)=>void;managedActiveHalts?:readonly ScannerActiveHalt[];haltSourceUnavailable?:boolean;data:ReturnType<typeof useMarketEventsData>;compact?:boolean;view?:ScannerView;onViewChange?:(view:ScannerView)=>void}){
+  const [localView,setLocalView]=useState<ScannerView>("table");
+  const view = (controlledView ?? localView) === "chart" ? "chart" : "table";
+  const {expanded, toggle}=useExpandedScannerCharts();
+  const chartToggle=(key:string,symbol:string)=>view==="chart"?null:<ScannerChartExpansionButton symbol={symbol} open={expanded.has(key)} onToggle={()=>toggle(key)}/>;
+  const chartPanel=(key:string,symbol:string)=>view==="chart"||expanded.has(key)
+    ? <Box sx={{position:"sticky",left:0,width:"100cqw",minWidth:0,boxSizing:"border-box",px:0.5,pb:0.5}}>
+        <ScannerPresetMiniChart symbol={symbol} emphasized={view==="chart"} headerTimeframe={view==="chart"}/>
+      </Box> : null;
   const [drawerOpen,setDrawerOpen]=useState(false);
   const [channel,setChannel]=useState<PressReleaseChannel>("news_filtered");
   const [channelLoading,setChannelLoading]=useState(false);
@@ -212,6 +223,9 @@ export function ScreenerPressReleaseBoard({onOpenChart,managedActiveHalts,haltSo
   const back=()=>{setSelected(null);requestAnimationFrame(()=>{if(listRef.current)listRef.current.scrollTop=scrollByChannel.current[channel]??0;});};
   const active=managedActiveHalts??selectActiveScannerHalts(halts?.rows??[]),visibleChannel=page?.articles??[];
   const selectedDefinition=CHANNELS.find(item=>item.channel===channel)!;
+  const showCharts=view==="chart"||expanded.size>0;
+  const haltHeight=showCharts
+    ? {xs:250,md:compactArticles.length?"min(250px, 48%)":250} : 90;
 
   return <><Box data-market-events-fill-card sx={{height:compact?"100%":{xs:"auto",md:"100%"},minHeight:0,overflow:{md:"hidden"},'& > [data-traderlink-platform-dashboard-card="panel"]':{height:compact?"100%":{xs:"auto",md:"100%"}},'& > [data-traderlink-platform-dashboard-card="panel"] > .MuiCardContent-root':{display:"flex",flexDirection:"column",height:compact?"100%":{xs:"auto",md:"100%"},minHeight:0,boxSizing:"border-box",
       "& > .MuiBox-root:last-child":{display:"flex",flexDirection:"column",flex:"1 1 auto",minHeight:0,overflow:{md:"hidden"}}}}}><DashboardPanel hideHeader>
@@ -220,17 +234,19 @@ export function ScreenerPressReleaseBoard({onOpenChart,managedActiveHalts,haltSo
         <Tooltip title="Shows stocks currently halted today and the latest press releases. Resumed and previous-day halts are removed."><IconButton aria-label="Explain Market Events" size="small" sx={{p:0.2}}><InfoOutlinedIcon sx={{fontSize:15}}/></IconButton></Tooltip>
       </Stack>
 
+      <ScannerViewSettings marketEvents label="Market Events" view={view} onViewChange={onViewChange??setLocalView}/>
     </Stack>
     {haltSourceUnavailable && <Typography role="status" color="text.secondary" sx={{fontSize:"0.65rem",mb:0.5}}>Halt status unavailable</Typography>}
-    {active.length?<Box aria-label="Current halts" role="region" sx={theme=>({...scannerScrollStyles(theme),mb:1.25,maxHeight:90,flexShrink:0,overflow:"auto"})}>{active.map(halt=><Stack direction="row" key={halt.id} sx={{alignItems:"center",borderTop:1,borderColor:"divider",gap:0.7,minHeight:30,px:0.5,py:0.35}}>
+    {active.length?<Box aria-label="Current halts" role="region" sx={theme=>({...scannerScrollStyles(theme),mb:1.25,maxHeight:haltHeight,flexShrink:showCharts?1:0,overflow:"auto",containerType:"inline-size"})}>{active.map(halt=><Box key={halt.id}><Stack direction="row" sx={{alignItems:"center",borderTop:1,borderColor:"divider",gap:0.7,minHeight:30,px:0.5,py:0.35}}>
       {onOpenChart?<ScannerChartLaunchControls row={halt.chartExchange?{symbol:halt.ticker,exchange:halt.chartExchange}:{symbol:"SPY",exchange:"AMEX" as const}} onOpenChart={onOpenChart}/>:null}
+      {view==="chart" && <ResultChartTimeframe symbol={halt.ticker}/>}{chartToggle("halt:"+halt.id,halt.ticker)}
       <Box sx={{minWidth:48}}><Typography sx={{color:"error.main",fontSize:"0.72rem",fontWeight:900,lineHeight:1.1}}>{halt.ticker}</Typography><Typography color="text.secondary" sx={{fontSize:"0.56rem"}}>{shortTime(halt.haltTimeEt)} ET</Typography></Box>
       <Typography noWrap sx={{fontSize:"0.65rem",fontWeight:700}}><Box component="span" sx={{color:"error.main",fontWeight:900}}>HALT</Box> · {halt.reasonCode} · Quote {halt.quoteTimeScheduled ? "sched. " : ""}{halt.quoteTimeEt?`${shortTime(halt.quoteTimeEt)} ET`:"Pending"} · <Box component="span" sx={{color:halt.tradeTimeEt?(!halt.tradeTimeScheduled&&tradeResumeHasPassedToday(halt.tradeTimeEt)?"success.main":"error.main"):"text.secondary"}}>Trade {halt.tradeTimeScheduled ? "sched. " : ""}{halt.tradeTimeEt?`${shortTime(halt.tradeTimeEt)} ET`:"Pending"}</Box></Typography>
-    </Stack>)}</Box>:null}
+    </Stack>{chartPanel("halt:"+halt.id,halt.ticker)}</Box>)}</Box>:null}
     {articles===null?(headlinesUnavailable
       ? <Typography role="status" color="text.secondary" variant="body2" sx={{p:0.75}}>Press releases unavailable.</Typography>
       : <Box sx={{display:"grid",minHeight:100,placeItems:"center"}}><CircularProgress aria-label="Loading market events" size={22}/></Box>)
-      :<Box aria-label="Latest PR Scanner releases" role="region" sx={theme=>({...scannerScrollStyles(theme),flex:{xs:"0 0 auto",md:"1 1 0"},maxHeight:{xs:126,md:"none"},minHeight:0,overflowX:"auto",overflowY:"auto"})}>{!compactArticles.length&&<Typography color="text.secondary" sx={{p:1}} variant="body2">No recent press releases.</Typography>}{compactArticles.map(article=><CompactPrRow article={article} exchange={exchangeByTicker[article.ticker]} float={floatByTicker[article.ticker]} key={article.id} older={Boolean(dates&&easternDate(article.publishedAt)!==dates.today)} onOpen={item=>{setDrawerOpen(true);loadChannel("news_filtered");void openArticle(item);}} onOpenChart={onOpenChart}/>)}
+      :<Box aria-label="Latest PR Scanner releases" role="region" sx={theme=>({...scannerScrollStyles(theme),flex:{xs:"0 0 auto",md:"1 1 0"},maxHeight:{xs:showCharts?300:126,md:"none"},minHeight:0,containerType:"inline-size",overflowX:"auto",overflowY:"auto"})}>{!compactArticles.length&&<Typography color="text.secondary" sx={{p:1}} variant="body2">No recent press releases.</Typography>}{compactArticles.map(article=><Box key={article.id}><Stack direction="row" sx={{alignItems:"center"}}>{chartToggle("news:"+article.id,article.ticker)}<CompactPrRow chartView={view==="chart"} article={article} exchange={exchangeByTicker[article.ticker]} float={floatByTicker[article.ticker]} older={Boolean(dates&&easternDate(article.publishedAt)!==dates.today)} onOpen={item=>{setDrawerOpen(true);loadChannel("news_filtered");void openArticle(item);}} onOpenChart={onOpenChart}/></Stack>{chartPanel("news:"+article.id,article.ticker)}</Box>)}
         <Box sx={{borderTop:1,borderColor:"divider",px:0.75,py:0.55}}><Link component="button" onClick={()=>{setDrawerOpen(true);void loadChannel("news_filtered");}} sx={{fontSize:"0.7rem"}} type="button" underline="hover">More news</Link></Box></Box>}
     {opening?<Typography color="text.secondary" role="status" variant="caption">Opening article…</Typography>:null}
   </DashboardPanel></Box>

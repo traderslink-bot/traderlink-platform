@@ -28,7 +28,7 @@ it("shows combined Day Vol in Stats and the individual volumes only in Session l
       symbol: "TEST", active: true, inDrawer: true, sample, header: () => null, averageVolumes: [],
     })));
     const labels = [...container.querySelectorAll("dt")];
-    const day = labels.filter(label => label.textContent === "Day Vol");
+    const day = labels.filter(label => label.textContent === "Vol");
     expect(day).toHaveLength(1);
     expect(day[0].nextElementSibling?.textContent).toBe("1,019,100");
     expect(labels.map(label => label.textContent)).not.toContain("Pre Vol");
@@ -82,7 +82,7 @@ it("replaces the canceled POM high on the next poll and when the drawer reopens"
     await act(async () => render());
     expect(statsHigh()).toBe("$38.00");
     expect(sessionTable()).toContain("$38.00");
-    expect(stat("Day Vol")).toBe("31,278,076");
+    expect(stat("Vol")).toBe("31,278,076");
     expect(stat("1m Vol")).toBe("900K");
 
     revised = true;
@@ -90,7 +90,7 @@ it("replaces the canceled POM high on the next poll and when the drawer reopens"
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     expect(statsHigh()).toBe("—");
     expect(sessionTable() ?? "").not.toContain("$38.00");
-    expect(stat("Day Vol")).toBe("—");
+    expect(stat("Vol")).toBe("—");
     expect(stat("Dollar Vol")).toBe("—");
     expect(stat("Relative Vol")).toBe("—");
     expect(stat("1m Vol")).toBe("—");
@@ -99,7 +99,7 @@ it("replaces the canceled POM high on the next poll and when the drawer reopens"
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     expect(statsHigh()).toBe("$7.41");
     expect(sessionTable()).toContain("$7.41");
-    expect(stat("Day Vol")).toBe("30,566,502");
+    expect(stat("Vol")).toBe("30,566,502");
     expect(stat("Dollar Vol")).toBe("$180M");
 
     await act(async () => root.unmount());
@@ -107,7 +107,7 @@ it("replaces the canceled POM high on the next poll and when the drawer reopens"
     await act(async () => render());
     expect(statsHigh()).toBe("$7.41");
     expect(sessionTable()).toContain("$7.41");
-    expect(stat("Day Vol")).toBe("30,566,502");
+    expect(stat("Vol")).toBe("30,566,502");
     expect(stat("Dollar Vol")).toBe("$180M");
   } finally {
     await act(async () => root.unmount());

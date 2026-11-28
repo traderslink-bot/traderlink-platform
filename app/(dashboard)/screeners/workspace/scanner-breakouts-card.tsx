@@ -1,5 +1,6 @@
 "use client";
 
+import { ScannerChartExpansionButton, ScannerExpandedChartRow, useExpandedScannerCharts } from "../scanner-preset-chart-view";
 import { type WorkspaceBreakout, workspacePrice as price } from "./broker-workspace-data";
 import { WorkspaceScannerCardHeader, workspaceScannerTableHeaderSx, WorkspaceScannerTitle } from "./workspace-scanner-title";
 
@@ -29,6 +30,7 @@ export function ScannerBreakoutsCard({ rows, now, notice, haltByTicker, onOpenCh
 }) {
   const [localView,setLocalView]=useState<ScannerView>("table");
   const view=controlledView??localView;
+  const {expanded, toggle}=useExpandedScannerCharts();
   const twoRows=view==="two-rows";
   const volumeColumns=useWorkspaceVolumeColumns();
   const tools=(row:WorkspaceBreakout)=><ScannerRowTools symbol={row.symbol} news={row.news} chart={<ScannerChartLaunchControls row={row} onOpenChart={onOpenChart}/>}/>;
@@ -41,9 +43,9 @@ export function ScannerBreakoutsCard({ rows, now, notice, haltByTicker, onOpenCh
     {notice ? <Alert severity="info">{notice}</Alert> :
       !rows ? <Skeleton height={160}/> :
       rows.length===0 ? <Alert severity="info">No stocks currently qualify for this list.</Alert> :
-      view==="cards" ? <ScannerStockCards screen="breakouts" rows={rows} now={now} renderHalt={halt} renderTools={tools}
+      (view==="cards"||view==="chart") ? <ScannerStockCards screen="breakouts" chartView={view==="chart"} rows={rows} now={now} renderHalt={halt} renderTools={tools}
         renderSignal={row=><>PM high {price(row.breakoutLevel)} · {row.breakoutLevel==null?"—":<BreakoutStatus row={row as BreakoutRow} now={now}/>}</>}/> :
-      <TableContainer sx={theme=>({...scannerScrollStyles(theme),maxHeight:420})}>
+      <TableContainer sx={theme=>({...scannerScrollStyles(theme),maxHeight:420,containerType:"inline-size"})}>
         <Table size="small" stickyHeader aria-label="Breakouts" sx={{
           ...scannerStickyTickerSx,
           "& .MuiTableCell-root":{px:0.5,py:0.5,fontSize:"0.72rem",whiteSpace:"nowrap"},
@@ -55,8 +57,8 @@ export function ScannerBreakoutsCard({ rows, now, notice, haltByTicker, onOpenCh
             {!twoRows&&<TableCell>Country</TableCell>}
           </TableRow></TableHead>
           <TableBody>{rows.map(row=><Fragment key={row.symbol}>
-            <TableRow hover>
-              {!twoRows&&<TableCell>{tools(row)}</TableCell>}
+            <TableRow hover aria-expanded={expanded.has(row.symbol)}>
+              {!twoRows&&<TableCell>{tools(row)}<ScannerChartExpansionButton symbol={row.symbol} open={expanded.has(row.symbol)} onToggle={()=>toggle(row.symbol)}/></TableCell>}
               <TableCell data-scanner-sticky-ticker><ScannerPageTicker symbol={row.symbol}/>{halt(row.symbol)}</TableCell>
               <TableCell sx={{color:scannerGainColor(row.sessionGain)}}>{price(row.price)}</TableCell>
               <TableCell>{price(row.breakoutLevel)}</TableCell><TableCell>{row.breakoutLevel==null?"—":<BreakoutStatus row={row as BreakoutRow} now={now}/>}</TableCell>
@@ -64,7 +66,8 @@ export function ScannerBreakoutsCard({ rows, now, notice, haltByTicker, onOpenCh
               <TableCell>{row.float===null?"—":shares.format(row.float)}</TableCell>
               {!twoRows&&<TableCell><ScannerCountryFlag country={row.country}/></TableCell>}
             </TableRow>
-            {twoRows&&<TableRow><TableCell data-scanner-sticky-ticker><ScannerCountryFlag country={row.country}/></TableCell><TableCell colSpan={4+volumeColumns.length}>{tools(row)}</TableCell></TableRow>}
+            {twoRows&&<TableRow><TableCell data-scanner-sticky-ticker><ScannerCountryFlag country={row.country}/></TableCell><TableCell colSpan={4+volumeColumns.length}>{tools(row)}<ScannerChartExpansionButton symbol={row.symbol} open={expanded.has(row.symbol)} onToggle={()=>toggle(row.symbol)}/></TableCell></TableRow>}
+            {expanded.has(row.symbol)&&<ScannerExpandedChartRow symbol={row.symbol} columns={(twoRows?5:7)+volumeColumns.length}/>}
           </Fragment>)}</TableBody>
         </Table>
       </TableContainer>}

@@ -4,7 +4,8 @@ import { eventFilters, isReaction } from "@/src/modules/scanner/custom/audited-f
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import { Alert, Box, Button, Checkbox, FormControlLabel, IconButton, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from "@mui/material";
 import CandlestickChartOutlined from "@mui/icons-material/CandlestickChartOutlined";
-import ShowChartOutlined from "@mui/icons-material/ShowChartOutlined";
+import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
+import { ResultMiniChart, ResultChartTimeframe } from "../screeners/scanner-result-chart-controls";
 import AddOutlined from "@mui/icons-material/AddOutlined";
 import LayersOutlined from "@mui/icons-material/LayersOutlined";
 import InfoOutlined from "@mui/icons-material/InfoOutlined";
@@ -46,13 +47,15 @@ function format(metric: ScanMetric, value: number | null, cross=false) {
     ? "$" + compactNumber.format(value) : scannerPrice(value);
   return compactNumber.format(value);
 }
-export function CustomScanResults({ definition, result, error, page, onPage, onChart, onTicker, onEditFilters, addToWatchlist, mode = "table", match, inlineChart }: {
+export function CustomScanResults({ definition, result, error, page, onPage, onChart, onTicker, onEditFilters, addToWatchlist, mode = "table", match, inlineStudies, cardChart = "off" }: {
   definition: ScanDefinition; result?: ScanResult; error:string; page?:number; onPage?:(page:number)=>void;
-  onChart:(target:ScannerChartTarget)=>void; onTicker?:(symbol:string)=>void; onEditFilters?:() => void; mode?:"table" | "cards" | "two-rows";
+  onChart:(target:ScannerChartTarget)=>void; onTicker?:(symbol:string)=>void; onEditFilters?:() => void; mode?:"table" | "cards" | "two-rows" | "chart";
+  cardChart?: "off" | "above" | "below";
   addToWatchlist?: (form: FormData) => Promise<{ error: string | null; success: string | null }>;
-  inlineChart?: { symbol?: string; onToggle: (symbol:string) => void; content: (row:ScanResultRow) => ReactNode };
+  inlineStudies?: (row:ScanResultRow) => ReactNode;
   match?: { reference: string | undefined; onOpen: (reference: string) => void; content: (row: ScanResultRow, reference: string) => ReactNode };
 }) {
+  const [expandedCharts,setExpandedCharts] = useState<ReadonlySet<string>>(()=>new Set());
   const [reason, setReason] = useState<{ symbol: string; definition: ScanDefinition }>();
   const shownReason = reason?.definition === definition ? reason.symbol : undefined;
   const [adding, setAdding] = useState<string>();
@@ -87,10 +90,13 @@ export function CustomScanResults({ definition, result, error, page, onPage, onC
   </Stack>;
   const openChart = (row:ScanResultRow) => <IconButton size="small" aria-label={"Open " + row.symbol + " chart"} title="Open chart" onClick={()=>onChart({...row,showDetails:true})}
       sx={{color:"success.main",minWidth:36,minHeight:36}}><CandlestickChartOutlined fontSize="small"/></IconButton>
-  const inlineChartAction = (row: ScanResultRow) => inlineChart && <IconButton size="small"
-    title="Show chart in results" aria-label={"Show " + row.symbol + " chart in results"}
-    aria-expanded={inlineChart.symbol === row.symbol} onClick={() => inlineChart.onToggle(row.symbol)}
-    sx={{minWidth:36,minHeight:36}}><ShowChartOutlined fontSize="small"/></IconButton>;
+  const inlineChartAction = (row: ScanResultRow) => <IconButton size="small"
+    title="Expand chart in results" aria-label={"Show " + row.symbol + " chart in results"}
+    aria-expanded={expandedCharts.has(row.symbol)} onClick={() => setExpandedCharts(current=>{
+      const next=new Set(current);
+      if(next.has(row.symbol)) next.delete(row.symbol); else next.add(row.symbol);
+      return next;
+    })} sx={{minWidth:36,minHeight:36}}><ExpandMoreRounded sx={{transform:expandedCharts.has(row.symbol)?"rotate(180deg)":undefined}}/></IconButton>;
   const watchlistAction = (row: ScanResultRow) => addToWatchlist && <IconButton size="small"
     aria-label={"Add " + row.symbol + " to Private Watchlist"} title="Add to Private Watchlist" disabled={!!adding}
     sx={{minWidth:36,minHeight:36}} onClick={async () => {
@@ -243,7 +249,7 @@ export function CustomScanResults({ definition, result, error, page, onPage, onC
   const chartEvidence = (row: ScanResultRow) => {
     const reference = expanded(row);
     if (reference) return match?.content(row, reference);
-    return inlineChart?.symbol === row.symbol ? inlineChart?.content(row) : null;
+    return null;
   };
   const coverage = [
     result.total + " matched",
@@ -315,25 +321,28 @@ export function CustomScanResults({ definition, result, error, page, onPage, onC
         </Stack>
       </Popover>
     </Box>
-    {mode === "cards" ? <Stack component="section" aria-label="Scan result cards" spacing={0.75} sx={{overflowY:"auto",minHeight:0}}>
+    {mode === "cards" || mode === "chart" ? <Stack component="section" aria-label={mode==="chart" ? "Scan result charts" : "Scan result cards"} spacing={0.75} sx={{overflowY:"auto",minHeight:0,"--scanner-result-chart-height":mode==="chart" ? "176px" : "112px"}}>
       {result.rows.map(row=><Box component="article" aria-label={row.symbol + " result"} key={row.symbol}
         sx={{border:1,borderColor:"divider",px:1,py:0.75}}>
         <Stack direction="row" sx={{alignItems:"center",justifyContent:"space-between",gap:0.5,flexWrap:"wrap"}}>
           <Stack direction="row" sx={{alignItems:"center",gap:0.5}}>
-            {symbol(row)}<ScannerCountryFlag country={row.country}/>
+            {symbol(row)}<ScannerCountryFlag country={row.country}/><Stack direction="row" sx={{alignItems:"center",gap:0.5,flexWrap:"wrap"}}>
+          {openChart(row)}{releaseAction(row)}{watchlistAction(row)}{reasonAction(row)}{evidenceAction(row)}
+        {(mode==="chart" || cardChart!=="off") && <ResultChartTimeframe symbol={row.symbol}/>}</Stack>
           </Stack>
           <Stack direction="row" sx={{alignItems:"baseline",gap:0.75,fontWeight:700,fontVariantNumeric:"tabular-nums"}}>
             {cell("price",row.price,row.dayChange)}{cell("dayChange",row.dayChange)}
           </Stack>
         </Stack>
+        {(mode==="chart" || cardChart==="above") && <ResultMiniChart symbol={row.symbol} headerTimeframe/>}
         <Stack direction="row" sx={{gap:1,flexWrap:"wrap",fontSize:"0.74rem"}}>
           {optionalFields.filter(baseFieldVisible).map(metric =>
             <span key={metric}>{scanResultColumnLabel(metric)} {cell(metric,row[metric] ?? null)}</span>)}
           {extras.map(([key,field])=><span key={key}>{field.label} {cell(field.metric,field.index===undefined?row.sortValue:row.matches[field.index],undefined,field.cross)}</span>)}
         </Stack>
-        <Stack direction="row" sx={{alignItems:"center",gap:0.5,flexWrap:"wrap"}}>
-          {openChart(row)}{inlineChartAction(row)}{releaseAction(row)}{watchlistAction(row)}{reasonAction(row)}{evidenceAction(row)}
-        </Stack>
+
+        {mode==="cards" && cardChart==="below" && <ResultMiniChart symbol={row.symbol} headerTimeframe/>}
+        {inlineStudies && (mode==="chart" || cardChart!=="off") && inlineStudies(row)}
         {reasons(row)}
         {chartEvidence(row)}
       </Box>)}
@@ -356,8 +365,9 @@ export function CustomScanResults({ definition, result, error, page, onPage, onC
           {fields.map(metric=><TableCell align="right" key={metric}>{cell(metric,row[metric] ?? null,row.dayChange)}</TableCell>)}
           {extras.map(([key,field])=><TableCell align="right" key={key}>{cell(field.metric,field.index===undefined?row.sortValue:row.matches[field.index],undefined,field.cross)}</TableCell>)}
         </TableRow>
-        {(expanded(row) || inlineChart?.symbol === row.symbol || (shownReason === row.symbol && !!row.matchedRuleIndexes?.length)) && <TableRow><TableCell colSpan={fields.length + extras.length + 2} sx={{p:0}}>
+        {(expanded(row) || expandedCharts.has(row.symbol) || (shownReason === row.symbol && !!row.matchedRuleIndexes?.length)) && <TableRow><TableCell colSpan={fields.length + extras.length + 2} sx={{p:0}}>
           <Box sx={{position:"sticky",left:0,maxWidth:"calc(100vw - 48px)",minWidth:0}}>
+            {expandedCharts.has(row.symbol) && <><ResultMiniChart symbol={row.symbol}/>{inlineStudies?.(row)}</>}
             {reasons(row)}
             {chartEvidence(row)}
           </Box>

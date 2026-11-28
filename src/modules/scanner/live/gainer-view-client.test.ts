@@ -342,7 +342,7 @@ describe("compact scanner grid and full view", () => {
     const page = await mount({...initial, gainers: scannerRows, dayGainers: scannerRows, momentum: scannerRows});
     expect(page.container.querySelectorAll('[data-pr-instance]').length).toBe(1);
     expect(page.container.querySelectorAll('[data-scanner-workspace-card]').length).toBe(7);
-    for (const [label,columnCount] of [["Top Gainers",10],["Momentum",14]] as const) {
+    for (const [label,columnCount] of [["Top Gainers",11],["Momentum",15]] as const) {
       const table = page.container.querySelector(`table[aria-label="${label} compact stocks"]`)!;
       expect(table.querySelectorAll('thead th').length).toBe(columnCount);
       expect(table.querySelector('thead')?.textContent).not.toContain('$ × Vol');
@@ -352,14 +352,19 @@ describe("compact scanner grid and full view", () => {
       expect(table.querySelector('thead th')?.getAttribute("aria-label")).toBe("Chart, news and details");
       const row = table.querySelector('tbody tr')!;
       const controls = row.querySelector('[data-compact-row-controls]')!;
-      expect(getComputedStyle(controls).gridTemplateColumns).toBe("20px 20px 12px");
+      expect(getComputedStyle(controls).gridTemplateColumns).toBe("20px 20px 24px");
       expect(getComputedStyle(controls).columnGap).toBe("8px");
       expect(controls.textContent).toContain("🗞️");
-      expect(controls.textContent).toContain("+");
+      expect(controls.querySelector('[aria-label="Expand TEST mini chart"]')).not.toBeNull();
       await act(async () => row.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true})));
       expect(row.getAttribute('aria-expanded')).toBe('true');
       expect(table.textContent).toContain('Float');
-      expect(table.textContent).toContain(label==='Top Gainers'?'T/O':'Turnover');
+      const headers=[...table.querySelectorAll("thead th")].map(cell=>cell.textContent);
+      if(label==="Top Gainers"){
+        expect(headers.indexOf("LOD")).toBe(headers.indexOf("HOD")+1);
+        expect(row.children[headers.indexOf("LOD")].textContent).toBe("$1.50");
+      }
+      expect(table.querySelector('[data-scanner-expanded-chart="TEST"] [aria-label="TEST mini chart"]')).not.toBeNull();
       expect(table.querySelector(`td[colspan="${columnCount}"]`)).not.toBeNull();
     }
     expect(page.stream).toHaveBeenCalledTimes(1);expectOnlyInitialChartRequests(page.fetch);
@@ -544,10 +549,10 @@ describe("two-row table view", () => {
       if(label==='Top Gainers')expect(second.querySelector('td [aria-label="Canada flag"]')).not.toBeNull();
       expect(second.querySelector('td')?.querySelector('[data-compact-row-controls]')).toBeNull();
       expect(second.querySelector('[aria-label="Open TEST chart only"]')).not.toBeNull();
-      const plus=second.querySelector('[aria-label="Expand TEST two-row details"]') as HTMLElement;
+      const plus=second.querySelector('[aria-label="Expand TEST mini chart"]') as HTMLElement;
       await act(async()=>plus.click());
       expect(first.getAttribute('aria-expanded')).toBe('true');
-      expect(second.nextElementSibling?.textContent).toContain('HOD price');
+      expect(second.nextElementSibling?.querySelector('[aria-label="TEST mini chart"]')).not.toBeNull();
     }
     expect(page.stream).toHaveBeenCalledTimes(1);expectOnlyInitialChartRequests(page.fetch);
   });

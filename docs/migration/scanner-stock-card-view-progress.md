@@ -1,5 +1,13 @@
 # Scanner stock-card view — prototype progress
 
+## November 28 — result charts
+
+Scanner and Trading Workspace reuse the same compact candlestick renderer. Chart view keeps the scan's key figures beside each chart. Table and Two rows support expanding multiple symbols. Cards offer an optional chart section. Presets, custom scans and shared results keep the existing match calculation and permissions.
+
+The scanner timeframe applies across its results. Each symbol can override it. Scrolling away releases rendering and live updates. Scrolling back restores the bounded in-memory history and catches up. Broker-connected charts respect the account’s existing chart stream.
+
+Archive replay checked 1,588 OHLCV bars across seven nano/micro-cap runners and seven timeframes. A 100-result Chromium replay exercised portrait, landscape and desktop scrolling and expansion. Physical-phone and market-open timing remain outstanding.
+
 Owner direction November 6, 2026: retain the existing horizontally scrolling single-ticker-row table as one selectable view, and experiment with a second view using ticker cards. Each ticker card fills the visible scanner width, has approximately two rows of height and shows every existing table column. Add a Table / Cards switch at the top of both primary scanner cards. The plus action may become a unified ticker sidecard later; that change is deferred.
 
 ## First review slice

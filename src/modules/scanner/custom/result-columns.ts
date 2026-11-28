@@ -7,6 +7,7 @@ export const SCAN_BASE_RESULT_COLUMNS = ["price", "dayChange", "dayVolume", "dol
 const baseMetrics = new Set<ScanMetric>([...SCAN_BASE_RESULT_COLUMNS, ...SCANNER_SESSION_VOLUME_COLUMNS]);
 
 export function scanResultColumnLabel(metric: typeof SCAN_BASE_RESULT_COLUMNS[number] | typeof SCANNER_SESSION_VOLUME_COLUMNS[number]) {
+  if (metric === "dollarVolume") return "$Vol";
   return metric in SCANNER_VOLUME_LABELS
     ? SCANNER_VOLUME_LABELS[metric as keyof typeof SCANNER_VOLUME_LABELS]
     : SCAN_METRICS[metric].label;

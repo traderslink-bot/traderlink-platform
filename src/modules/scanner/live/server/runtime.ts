@@ -23,6 +23,7 @@ import { LiveScannerFeed, startLiveScannerFeed } from "./live-feed";
 import { ScannerSettingsStore } from "./settings-store";
 import { UniverseStore } from "./universe-store";
 import { ManualTickerStore } from "./manual-ticker-store";
+import { ListingHistory } from "./listing-history";
 import { NasdaqUniverseRefresher } from "./nasdaq-universe-source";
 import { sendScannerUniverseAlert } from "./universe-alert";
 import { pacedSnapshotPass, scannerSnapshotSpacing } from "./snapshot-pacing";
@@ -77,7 +78,7 @@ function configuredRuntime(inputEnvironment: NodeJS.ProcessEnv): ScannerRuntime 
   const settings = new ScannerSettingsStore(directory);
   const universe = new UniverseStore(directory);
   const manualTickers = new ManualTickerStore(join(directory,"manual-tickers.json"));
-  const nasdaqUniverse = new NasdaqUniverseRefresher({ store: universe,
+  const nasdaqUniverse = new NasdaqUniverseRefresher({ store: universe, history: new ListingHistory(join(directory,"listing-history.sqlite")),
     afterImport: async date => {
       if (!environment.TRADERLINK_ALPACA_CANDLE_HISTORY_ADMIN_TOKEN) return;
       const census = await universe.read(date);

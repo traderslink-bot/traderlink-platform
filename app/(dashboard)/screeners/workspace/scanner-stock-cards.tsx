@@ -1,8 +1,12 @@
 "use client";
 
+import { presetChartMetrics } from "../scanner-preset-chart-metrics";
+import { ScanChartTimeframe } from "../scanner-result-chart-controls";
+import { ScannerPresetMiniChart } from "../scanner-preset-chart-view";
 import { type WorkspaceStock, type WorkspaceDecline, type WorkspacePullback, type WorkspaceSavedRow, workspacePrice as price } from "./broker-workspace-data";
 import { scannerPercent, scannerRelativeVolume } from "../scanner-number-format";
 
+import { CardToolsTimeframe } from "./scanner-row-tools";
 import { ScannerPageTicker } from "./scanner-page-ticker";
 
 import { scannerGainColor } from "../scanner-gain-color";
@@ -95,10 +99,10 @@ export function useTickerCardSections() {
   return { sections, update };
 }
 
-const scannerViews = { table: "Table", cards: "Cards", "two-rows": "Two rows" } as const;
+const scannerViews = { table: "Table", cards: "Cards", "two-rows": "Two rows", chart: "Chart" } as const;
 export type ScannerView = keyof typeof scannerViews;
 
-export function ScannerViewSettings({ label, view, onViewChange, children }: { label: string; view: ScannerView; onViewChange: (view: ScannerView) => void; children?: ReactNode }) {
+export function ScannerViewSettings({ label, view, onViewChange, children, marketEvents = false }: { label: string; view: ScannerView; onViewChange: (view: ScannerView) => void; children?: ReactNode; marketEvents?: boolean }) {
   const { sections, update } = useTickerCardSections();
   const workspace = useContext(WorkspaceCardSections);
   const volumeColumns = workspace?.volumeColumns ?? [];
@@ -124,14 +128,14 @@ export function ScannerViewSettings({ label, view, onViewChange, children }: { l
         <CloseRounded fontSize="small"/>
       </IconButton>
       <Box role="group" aria-label="Display view" sx={{pr:4.5}}>
-        {(Object.entries(scannerViews) as [ScannerView,string][]).map(([value,text])=>
+        {(Object.entries(scannerViews) as [ScannerView,string][]).filter(([value])=>!marketEvents||value==="table"||value==="chart").map(([value,text])=>
           <Button size="small" color="inherit" key={value} aria-pressed={view===value}
             onClick={()=>{onViewChange(value);if(value!=="cards")setAnchor(null);}} sx={{width:"100%",minHeight:32,justifyContent:"flex-start",textTransform:"none",bgcolor:view===value?"action.selected":undefined}}>
             {text}
           </Button>)}
       </Box>
       {children}
-      {workspace?.updateVolumeColumns && <Box role="group" aria-label="Volume columns"
+      {!marketEvents && workspace?.updateVolumeColumns && <Box role="group" aria-label="Volume columns"
         sx={{borderTop:1,borderColor:"divider",mt:0.75,pt:0.75}}>
         <Typography variant="body2" sx={{fontWeight:700,px:0.5}}>Volume columns</Typography>
         {selectableVolumes.map(column => <FormControlLabel key={column} sx={{m:0,display:"flex"}}
@@ -139,6 +143,7 @@ export function ScannerViewSettings({ label, view, onViewChange, children }: { l
             onChange={(_, checked) => workspace.updateVolumeColumns?.(checked
               ? [...volumeColumns, column] : volumeColumns.filter(key => key !== column))}/>}/>)}
       </Box>}
+      <Box sx={{borderTop:1,borderColor:"divider",mt:0.75,pt:0.75}}><ScanChartTimeframe/></Box>
       {view==="cards"&&<Box role="group" aria-label="Ticker card sections" sx={{borderTop:1,borderColor:"divider",mt:0.75,pt:0.75}}>
       <Typography variant="body2" sx={{fontWeight:700,px:0.5}}>Card sections</Typography>
       {[...sections, ...SECTIONS.filter(section => !sections.includes(section))].map(section => {
@@ -198,8 +203,9 @@ const stockCardLabels: Record<ScannerCardScreen,string> = {
   gainers:"Top Gainers", momentum:"Momentum", "top-losers":"Top Losers", "high-drops":"HOD Drops", breakouts:"Breakouts", saved:"Saved scan",
 };
 
-export function ScannerStockCards<Row extends ScannerCardRow>({ rows, screen, now, renderTools, renderHalt, renderSignal, additionalStats }: {
+export function ScannerStockCards<Row extends ScannerCardRow>({ rows, screen, now, renderTools, renderHalt, renderSignal, additionalStats, chartView = false }: {
   rows: readonly Row[];
+  chartView?: boolean;
   screen: ScannerCardScreen;
   now: number;
   renderSignal?: (row: Row) => ReactNode;
@@ -208,6 +214,7 @@ export function ScannerStockCards<Row extends ScannerCardRow>({ rows, screen, no
   renderHalt: (symbol: string) => ReactNode;
 }) {
   const { sections } = useTickerCardSections();
+  const displayedSections = chartView ? (["chart", "stats"] as const) : sections;
   const inDrawer = useSideCardChartControls();
   const batchSize = 6;
   const [limit,setLimit]=useState(batchSize);
@@ -233,7 +240,7 @@ export function ScannerStockCards<Row extends ScannerCardRow>({ rows, screen, no
   const volumeColumns = useWorkspaceVolumeColumns(screen === "gainers" && firstRow !== undefined &&
     isLiveRow(firstRow) && firstRow.gainBasis === "today_regular_close");
   const [mainVolume] = volumeColumns;
-  return <Box role="list" aria-label={`${stockCardLabels[screen]} stock cards`}
+  return <Box role="list" aria-label={stockCardLabels[screen] + (chartView ? " charts" : " stock cards")}
     sx={theme=>({...scannerScrollStyles(theme),minWidth:0,minHeight:0,maxHeight:420,overflowX:"hidden",flex:"1 1 auto"})}>
     {(inDrawer?rows.slice(0,limit):rows).map(row => {
       const live = isLiveRow(row) ? row : null;
@@ -246,7 +253,7 @@ export function ScannerStockCards<Row extends ScannerCardRow>({ rows, screen, no
       const catalyst = (saved ? savedScanRowNews(row) : row.news).find(item => Number.isFinite(Date.parse(item.createdAt)));
       const post = screen === "gainers" && live?.gainBasis === "today_regular_close";
       const stats = saved ? [
-        ...volumes,["Dollar vol",row.dollarVolume === null ? "—" : "$" + compact.format(row.dollarVolume)],
+        ...volumes,["$Vol",row.dollarVolume === null ? "—" : "$" + compact.format(row.dollarVolume)],
         ["Float",shares(row.float)],["Market cap",row.marketCap === null ? "—" : "$" + compact.format(row.marketCap)],
         ["T/O",turnover],
       ] : hod ? [
@@ -262,7 +269,7 @@ export function ScannerStockCards<Row extends ScannerCardRow>({ rows, screen, no
             <ScannerPageTicker symbol={row.symbol}/>
             {renderHalt(row.symbol)}
             <ScannerCountryFlag country={row.country}/>
-            <Box sx={{display:"inline-flex",alignItems:"center",gap:0.5,ml:0.5}}>{renderTools(row)}</Box>
+            <Box sx={{display:"inline-flex",alignItems:"center",gap:0.5,ml:0.5}}><CardToolsTimeframe.Provider value={displayedSections.includes("chart")}>{renderTools(row)}</CardToolsTimeframe.Provider></Box>
           </Box>
           <Box sx={{display:"flex",alignItems:"center",gap:0.6,ml:"auto",fontSize:"0.76rem",fontVariantNumeric:"tabular-nums"}}>
             <Typography component="span" variant="inherit" sx={{fontWeight:750,color:scannerGainColor(change)}}>{price(row.price)}</Typography>
@@ -276,9 +283,9 @@ export function ScannerStockCards<Row extends ScannerCardRow>({ rows, screen, no
           {momentumSignalText(live as LiveScannerRow)}
         </Typography>}
         {renderSignal&&<Typography sx={{fontSize:"0.7rem",mt:0.4}}>{renderSignal(row)}</Typography>}
-        {sections.map(section => section === "stats" ? <Box key={section} component="dl" aria-label="Stats"
+        {displayedSections.map(section => section === "chart" ? <Box key={section} sx={{position:"sticky",top:0,zIndex:1,bgcolor:"background.paper"}}><ScannerPresetMiniChart symbol={row.symbol} emphasized={chartView} headerTimeframe/></Box> : section === "stats" ? <Box key={section} component="dl" aria-label="Stats"
           sx={{m:0,mt:0.65,display:"grid",gridTemplateColumns:"repeat(4,minmax(0,1fr))",gap:0.55,fontVariantNumeric:"tabular-nums"}}>
-          {stats.map(([label,value]) => <Reading key={label} label={label} value={value}
+          {(chartView ? [...stats, ...presetChartMetrics(screen, live)] : stats).map(([label,value]) => <Reading key={label} label={label} value={value}
             title={label==="T/O"?scannerFloatTurnoverTitle(mainVolume):undefined}/>)}
           {additionalStats?.(row).map(([label,value],index) =>
             <Reading key={`${index}:${label}`} label={label} value={value}/>)}

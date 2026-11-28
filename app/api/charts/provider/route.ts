@@ -2,7 +2,7 @@ import { hasSharedChartDataAccess } from "@/src/modules/market-data/server/chart
 import { hasMarketToolsDashboardReadAccess } from "@/src/modules/market-data/server/market-tools-dashboard-access";
 import { requireTraderLinkPlatformRequestIdentity } from "@/src/modules/platform/server/authentication/require-platform-request-scope";
 import { marketDataSelection } from "@/src/modules/market-data/server/provider-settings";
-import { browserDataSession } from "@/src/modules/market-data/server/browser-data-session";
+import { browserDataSession, browserScannerCacheScope } from "@/src/modules/market-data/server/browser-data-session";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export function GET(request: Request) {
@@ -15,7 +15,10 @@ export function GET(request: Request) {
   try {
     const allowed = feature === "charts" ? hasSharedChartDataAccess(identity) : hasMarketToolsDashboardReadAccess(identity);
     if (!allowed) return Response.json({ error: "chart_access_denied" }, { status: 403, headers });
-    return Response.json(browserDataSession(feature, marketDataSelection(feature)), { headers });
+    return Response.json({
+      ...browserDataSession(feature, marketDataSelection(feature)),
+      ...(feature === "scanners" ? { scope: browserScannerCacheScope(identity.scope.userId, identity.scope.workspaceId) } : {}),
+    }, { headers });
   }
   catch { return Response.json({ error: "selection_unavailable" }, { status: 503, headers }); }
 }

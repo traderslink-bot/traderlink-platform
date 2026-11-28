@@ -19,6 +19,12 @@ export function browserDataSession(feature: MarketDataFeature, selection: Scanne
   };
 }
 
+/** Bind page-local Scanner cache identity to the authorized viewer. */
+export function browserScannerCacheScope(userId: string, workspaceId: string) {
+  const key = application.traderlinkBrowserDataSessionKey ??= randomBytes(32);
+  return createHmac("sha256", key).update(JSON.stringify(["scanner-mini", userId, workspaceId])).digest("hex");
+}
+
 /** The generation identifies a dataset; authentication and access remain separate. */
 export function matchesBrowserDataSession(query: URLSearchParams, feature: MarketDataFeature, selection: ScannerConnection): boolean {
   // Reject retired routing parameters regardless of their values or the active selection.

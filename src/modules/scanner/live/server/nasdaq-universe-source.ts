@@ -1,6 +1,7 @@
 import type { UniverseStock, UniverseUpload } from "../contracts";
+import { ListingHistory, type ExchangeCoverage, type ListingObservation } from "./listing-history";
 import { scannerSector } from "../sectors";
-import { scannerUniverseSymbolEligible } from "../universe-validation";
+import { scannerUniverseSymbolEligible, validateUniverseUpload } from "../universe-validation";
 import { readNasdaqSecurityTypes } from "./nasdaq-security-types";
 import { coalescedMetadata } from "./coalesced-cache";
 
@@ -14,7 +15,7 @@ const RETRY_MS=15*60_000;
 type ObjectValue=Record<string,unknown>;
 const object=(value:unknown):value is ObjectValue=>Boolean(value&&typeof value==="object"&&!Array.isArray(value));
 
-async function rowsFor(exchange:"NASDAQ"|"NYSE"|"AMEX",request:typeof fetch, marketCapCeiling: number):Promise<readonly UniverseStock[]> {
+async function rowsFor(exchange:"NASDAQ"|"NYSE"|"AMEX",request:typeof fetch, marketCapCeiling: number) {
   const url=new URL(SOURCE_URL);
   url.searchParams.set("exchange",exchange.toLowerCase());
   url.searchParams.set("download","true");
@@ -27,22 +28,35 @@ async function rowsFor(exchange:"NASDAQ"|"NYSE"|"AMEX",request:typeof fetch, mar
   let payload:unknown;
   try{payload=JSON.parse(text);}catch{throw Error("scanner_nasdaq_universe_response_invalid");}
   if(!object(payload)||!object(payload.data)||!Array.isArray(payload.data.rows)||payload.data.rows.length<1||payload.data.rows.length>10_000)throw Error("scanner_nasdaq_universe_response_invalid");
+  const reported = payload.data.totalrecords;
+  if (reported != null && Number(reported) !== payload.data.rows.length) throw Error("scanner_listing_truncated");
   const stocks:UniverseStock[]=[];
+  const listings:ListingObservation[]=[];
+  const coverage:ExchangeCoverage={exchange,status:"complete",received:payload.data.rows.length,invalid:0,aboveCeiling:0,missingCap:0,unknownType:0,knownNonCommon:0};
+  const seen=new Set<string>();
   for(const value of payload.data.rows){
-    if(!object(value)||typeof value.symbol!=="string")continue;
+    if(!object(value)||typeof value.symbol!=="string"){coverage.invalid++;continue;}
     const symbol=value.symbol.trim().toUpperCase(),cap=typeof value.marketCap==="string"?Number(value.marketCap):value.marketCap;
-    if(!SYMBOL.test(symbol)||!scannerUniverseSymbolEligible(symbol)||typeof cap!=="number"||!Number.isFinite(cap)||cap<=0||cap>marketCapCeiling)continue;
+    if (!SYMBOL.test(symbol)) { coverage.invalid++; continue; }
+    if (seen.has(symbol)) throw Error("scanner_listing_duplicate");
+    seen.add(symbol);
+    const validCap = typeof cap === "number" && Number.isFinite(cap) && cap > 0 && cap <= Number.MAX_SAFE_INTEGER;
+    if (!validCap) coverage.missingCap++;
+    if (validCap && cap > 2_000_000_000) coverage.aboveCeiling++;
+    else listings.push({ symbol, exchange, name: typeof value.name === "string" ? value.name : null,
+      marketCapUsd: validCap ? cap : null, securityType: null });
+    if(!scannerUniverseSymbolEligible(symbol)||!validCap||cap>marketCapCeiling)continue;
     const marketCapAtCollection=Math.round(cap);
     if(!Number.isSafeInteger(marketCapAtCollection)||marketCapAtCollection<=0)continue;
     const sector = scannerSector(value.sector);
     stocks.push({symbol,exchange,marketCapAtCollection,...(sector ? { sector } : {})});
   }
-  return stocks;
+  return {stocks,listings,coverage};
 }
 
-async function collectStocks(request: typeof fetch, ceiling: number) {
+function mergeStocks(batches: readonly (readonly UniverseStock[])[]) {
   const bySymbol = new Map<string, UniverseStock>();
-  for (const stock of (await Promise.all(exchanges.map(exchange => rowsFor(exchange, request, ceiling)))).flat()) {
+  for (const stock of batches.flat()) {
     const previous = bySymbol.get(stock.symbol);
     if (previous && previous.exchange !== stock.exchange) throw Error("scanner_nasdaq_universe_exchange_conflict");
     bySymbol.set(stock.symbol, stock);
@@ -52,7 +66,7 @@ async function collectStocks(request: typeof fetch, ceiling: number) {
 
 /** Archive coverage can follow an owner-selected cap above the live listing ceiling. */
 async function collectArchiveCensus(request: typeof fetch) {
-  const stocks = await collectStocks(request, Number.MAX_SAFE_INTEGER);
+  const stocks = mergeStocks((await Promise.all(exchanges.map(exchange => rowsFor(exchange, request, Number.MAX_SAFE_INTEGER)))).map(batch=>batch.stocks));
   if (stocks.length < 100 || stocks.length > 12_000) throw Error("scanner_nasdaq_universe_population_invalid");
   return stocks;
 }
@@ -65,27 +79,49 @@ export async function collectNasdaqCandleHistoryRoster(ceiling: number, request?
     .map(({ symbol, marketCapAtCollection }) => ({ symbol, marketCap: marketCapAtCollection }));
 }
 
-export async function collectNasdaqUniverseUpload(input:Readonly<{tradingDate:string;request?:typeof fetch;now?:()=>number}>):Promise<UniverseUpload>{
+export async function collectNasdaqUniverseUpload(input:Readonly<{tradingDate:string;request?:typeof fetch;now?:()=>number;history?:ListingHistory}>):Promise<UniverseUpload>{
   const request=input.request??fetch,started=(input.now??Date.now)();
-  const [stocks, securityTypes] = await Promise.all([
-    collectStocks(request, MAX_MARKET_CAP),
+  const saved = input.history?.uploadForDate(input.tradingDate);
+  if (saved) return saved;
+  const [pulls, securityTypes] = await Promise.all([
+    Promise.allSettled(exchanges.map(exchange => rowsFor(exchange, request, MAX_MARKET_CAP))),
     readNasdaqSecurityTypes(input.tradingDate, request),
   ]);
-  if(stocks.length<100||stocks.length>4000)throw Error("scanner_nasdaq_universe_population_invalid");
+
   const finished=(input.now??Date.now)();
-  return {tradingDate:input.tradingDate,csv:["symbol,exchange,market_cap,sector,security_type",...stocks.map(stock=>
+  const batches = pulls.flatMap(pull => pull.status === "fulfilled" ? [pull.value] : []);
+  const listings = batches.flatMap(batch => batch.listings.map(row => {
+    const securityType = securityTypes.get(row.exchange + "/" + row.symbol) ?? null;
+    if (!securityType) batch.coverage.unknownType++;
+    else if (!["COMMON","ORDINARY","DEPOSITARY","SUBORDINATE_VOTING"].includes(securityType)) batch.coverage.knownNonCommon++;
+    return {...row, securityType};
+  }));
+  const coverage = pulls.map((pull,i): ExchangeCoverage => pull.status === "fulfilled" ? pull.value.coverage : {
+    exchange:exchanges[i],status:"unavailable",received:0,invalid:0,aboveCeiling:0,missingCap:0,unknownType:0,knownNonCommon:0
+  });
+  const snapshot = { tradingDate: input.tradingDate, observedAtUtc:new Date(finished).toISOString(), currency:"USD" as const, source:SOURCE_URL, coverage, listings };
+  if (batches.length !== exchanges.length) {
+    input.history?.save(snapshot,null);
+    throw Error("scanner_nasdaq_universe_exchange_incomplete");
+  }
+  const stocks = mergeStocks(batches.map(batch=>batch.stocks));
+  if(stocks.length<100||stocks.length>4000)throw Error("scanner_nasdaq_universe_population_invalid");
+  const upload:UniverseUpload = {tradingDate:input.tradingDate,csv:["symbol,exchange,market_cap,sector,security_type",...stocks.map(stock=>
     [stock.symbol, stock.exchange, stock.marketCapAtCollection, stock.sector ?? "", securityTypes.get(stock.exchange + "/" + stock.symbol) ?? ""].join(","),
   )].join("\n"),metadata:{
     completeness_status:"complete",source_url:SOURCE_URL,collection_started_at_utc:new Date(started).toISOString(),collection_finished_at_utc:new Date(finished).toISOString(),
     displayed_total:stocks.length,extracted_unique_count:stocks.length,applied_filters:{exchanges:["NASDAQ","NYSE","AMEX"],market_cap_max:MAX_MARKET_CAP},
   }};
+  validateUniverseUpload(upload, finished);
+  input.history?.save(snapshot,upload);
+  return input.history?.uploadForDate(input.tradingDate) ?? upload;
 }
 
 export class NasdaqUniverseRefresher{
   private completedDate:string|null=null;
   private nextAttemptAt=0;
   private running:Promise<void>|null=null;
-  constructor(private readonly input:Readonly<{store:{import:(value:unknown,now:number)=>Promise<unknown>};request?:typeof fetch;
+  constructor(private readonly input:Readonly<{store:{import:(value:unknown,now:number)=>Promise<unknown>};request?:typeof fetch;history?:ListingHistory;
     now?:()=>number; afterImport?: (tradingDate: string) => Promise<void>}>){ }
   async refresh(tradingDate:string):Promise<void>{
     const now=(this.input.now??Date.now)();
@@ -93,7 +129,7 @@ export class NasdaqUniverseRefresher{
     if(this.running)return this.running;
     this.running=(async()=>{
       try{
-        const upload=await collectNasdaqUniverseUpload({tradingDate,request:this.input.request,now:this.input.now});
+        const upload=await collectNasdaqUniverseUpload({tradingDate,request:this.input.request,now:this.input.now,history:this.input.history});
         await this.input.store.import(upload,(this.input.now??Date.now)());
         this.completedDate=tradingDate;
         this.nextAttemptAt=0;

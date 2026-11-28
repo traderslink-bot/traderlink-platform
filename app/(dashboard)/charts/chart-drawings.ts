@@ -1,12 +1,13 @@
-import type { IPanePrimitive, IPanePrimitivePaneView, IPrimitivePaneRenderer, Logical, PaneAttachedParameter, Time, UTCTimestamp } from "lightweight-charts";
+import Decimal from "decimal.js";
+import type { IPanePrimitive, IPanePrimitivePaneView, IPrimitivePaneRenderer, ISeriesPrimitive, Logical, PaneAttachedParameter, Time, UTCTimestamp } from "lightweight-charts";
 
 import {patternGeometry,patternTools,type PatternTool} from "./chart-drawing-patterns";
 
-import { chartCalendarPosition, chartCalendarTime, isCalendarChartTimeframe, nextChartCalendarPeriod, type CalendarChartTimeframe, type Candle, type DisplayCandle } from "@/src/modules/scanner/alpaca/candles";
+import { CHART_TIMEFRAMES, chartCalendarPosition, chartCalendarTime, isCalendarChartTimeframe, nextChartCalendarPeriod, type CalendarChartTimeframe, type Candle, type ChartTimeframe, type DisplayCandle } from "@/src/modules/scanner/alpaca/candles";
 import {copyPattern,forecastOutcome,ghostCandles,ghostSettings,validGhostSettings,validPattern,type GhostSettings,type PatternBar} from "./chart-drawing-market-data";
 
 import {defaultRegression,regressionTrend,validRegressionSettings,type RegressionSettings} from "./chart-drawing-regression";
-import {AnchoredVwapValues,candleIndexAtOrAfter,fixedRangeVolumeProfile} from "./chart-drawing-volume";
+import {AnchoredVwapValues,candleIndexAtOrAfter,fixedRangeVolumeProfile,measuredRangeVolume} from "./chart-drawing-volume";
 
 const pitchforkTools = {
   pitchfork:"Pitchfork",
@@ -158,8 +159,38 @@ export function validPositionAnchor(tool:PositionTool,anchors:Anchor[],anchor:An
 export const isFreehand = (tool: Tool | "select"): tool is "brush" | "highlighter" =>
   tool==="brush" || tool==="highlighter";
 export type Anchor = {time:number;price:number};
-export type Drawing = {id:string;tool:Tool;anchors:Anchor[];color:string;text:string;closed?:boolean;viewportAnchor?:Point;pattern?:readonly PatternBar[];ghost?:GhostSettings;volumeInterval?:number;volumeTimeframe?:CalendarChartTimeframe;regression?:RegressionSettings;gann?:GannStyle;fibonacci?:FibonacciStyle};
+export type Drawing = {id:string;tool:Tool;anchors:Anchor[];color:string;text:string;closed?:boolean;viewportAnchor?:Point;pattern?:readonly PatternBar[];ghost?:GhostSettings;volumeInterval?:number;volumeTimeframe?:CalendarChartTimeframe;regression?:RegressionSettings;gann?:GannStyle;fibonacci?:FibonacciStyle;visibleTimeframes?:ChartTimeframe[];riskBudget?:string};
 export type Point = {x:number;y:number};
+
+export function drawingVisibleOn(drawing: Drawing, timeframe: ChartTimeframe) {
+  return drawing.visibleTimeframes?.includes(timeframe) ?? true;
+}
+
+const DrawingDecimal = Decimal.clone({precision:80});
+
+export function drawingDecimal(value: unknown) {
+  if (typeof value !== "string" || value.length > 28 || !/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)) return null;
+  const decimal = new DrawingDecimal(value);
+  return decimal.gt(0) ? decimal : null;
+}
+
+export function positionSize(tool: PositionTool, anchors: readonly Anchor[], budget: string) {
+  const [entry,target,stop] = anchors;
+  const amount = drawingDecimal(budget);
+  if (!entry || !target || !stop || !amount || !positionLevels(tool,entry.price,target.price,stop.price)) return null;
+  const riskPerShare = new DrawingDecimal(entry.price).minus(stop.price).abs();
+  const rewardPerShare = new DrawingDecimal(target.price).minus(entry.price).abs();
+  const shares = amount.divToInt(riskPerShare);
+  return { shares, risk: shares.times(riskPerShare), reward: shares.times(rewardPerShare) };
+}
+
+export function hasMeasuredVolume(tool: Tool) {
+  return tool === "dateRange" || tool === "datePriceRange";
+}
+
+function rangeVolumeLabel(volume: number | null) {
+  return volume === null ? "Volume unavailable" : `Volume ${volume.toLocaleString("en-US")}`;
+}
 const annotationTools = new Set<Tool>(["note","anchoredNote","callout","priceLabel","priceNote","signpost","comment","flagMark"]);
 const hasPriceCaption = (tool: Tool) => tool==="priceLabel" || tool==="priceNote";
 export const isAnnotation = (tool: Tool) => annotationTools.has(tool);
@@ -300,7 +331,7 @@ function projectionShape(drawing:Drawing,points:Point[]):Shape {
       lines:[`${priceFormat.format(estimate.price)} · ${change}`,drawingDuration(end.time-start.time)]}]};
 }
 
-function rangeShape(tool:"priceRange"|"dateRange"|"datePriceRange",drawing:Drawing,points:Point[],bars:number|null):Shape {
+function rangeShape(tool:"priceRange"|"dateRange"|"datePriceRange",drawing:Drawing,points:Point[],bars:number|null,volume:number|null):Shape {
   const [from,to]=points;
   const [first,last]=drawing.anchors;
   const showPrice=tool!=="dateRange",showDate=tool!=="priceRange";
@@ -319,7 +350,7 @@ function rangeShape(tool:"priceRange"|"dateRange"|"datePriceRange",drawing:Drawi
   }
   if(showDate){
     const count=bars===null?"":`${bars.toLocaleString("en-US")} ${bars===1?"bar":"bars"} · `;
-    lines.push(count+drawingDuration(last.time-first.time));
+    lines.push(count+drawingDuration(last.time-first.time),rangeVolumeLabel(volume));
     box.lines.push(...arrowLines({x:from.x,y:middle.y},{x:to.x,y:middle.y}));
   }
   return {...box,measurements:[{point:{x:middle.x,y:Math.max(start.y,end.y)+6},lines,align:"center"}]};
@@ -992,7 +1023,7 @@ function informationLine(tool:"infoLine"|"trendAngle",drawing:Drawing,a:Point,b:
     lines:[changeFormat.format(delta)+change,barLabel+drawingDuration(to.time-from.time)]}]};
 }
 
-function shapeFor(drawing:Drawing,points:Point[],w:number,h:number,toY:(price:number)=>number|null,bars:number|null):Shape {
+function shapeFor(drawing:Drawing,points:Point[],w:number,h:number,toY:(price:number)=>number|null,bars:number|null,volume:number|null):Shape {
   const [a,b,c,d]=points;
   const {tool}=drawing;
   if(isPatternTool(tool))return patternGeometry(tool,points,drawing.anchors);
@@ -1064,7 +1095,7 @@ function shapeFor(drawing:Drawing,points:Point[],w:number,h:number,toY:(price:nu
     case "fibExtension":return fibShape(tool,drawing,points,toY,w,h);
     case "priceRange":
     case "dateRange":
-    case "datePriceRange":return rangeShape(tool,drawing,points,bars);
+    case "datePriceRange":return rangeShape(tool,drawing,points,bars,volume);
     case "parallel":
     case "flat":
     case "disjoint":{
@@ -1131,6 +1162,9 @@ function decodeDrawings(raw:string|null):readonly Drawing[]{
       (d.tool==="anchoredNote"
         ? d.viewportAnchor && [d.viewportAnchor.x,d.viewportAnchor.y].every(value=>Number.isFinite(value)&&value>=0&&value<=1)
         : d.viewportAnchor===undefined)&&
+      (d.visibleTimeframes===undefined||Array.isArray(d.visibleTimeframes)&&d.visibleTimeframes.length>0&&
+        new Set(d.visibleTimeframes).size===d.visibleTimeframes.length&&d.visibleTimeframes.every((frame:ChartTimeframe)=>CHART_TIMEFRAMES.includes(frame)))&&
+      (d.riskBudget===undefined||isPosition(d.tool)&&drawingDecimal(d.riskBudget)!==null)&&
       (d.fibonacci===undefined||isFibonacciDrawing(d.tool)&&validFibonacciStyle(d.tool,d.fibonacci))&&
       (!isFibonacciProjection(d.tool)||d.anchors[0]&&d.anchors[1]&&validFibonacciBase(d.tool,d.anchors[0],d.anchors[1]))&&
       (!isFibonacciCurve(d.tool)||d.anchors[0]&&d.anchors[1]&&validFibonacciCurveBase(d.tool,d.anchors[0],d.anchors[1]))&&
@@ -1293,6 +1327,18 @@ export class ChartDrawings implements IPanePrimitive<Time>{
   }>();
   private drawn:{id:string;points:Point[];shape?:Shape;strokeWidth?:number;annotation?:AnnotationBox}[]=[];
   private hitContext:CanvasRenderingContext2D|null=null;
+  private readonly rangeMeasurements:Measurement[]=[];
+  // Series top views paint after candles. Keep range labels readable over wicks and bodies.
+  readonly rangeLabels:ISeriesPrimitive<Time>={paneViews:()=>this.rangeLabelViews};
+  private readonly rangeLabelViews:IPanePrimitivePaneView[]=[{zOrder:()=>"top",renderer:()=>this.rangeLabelRenderer}];
+  private readonly rangeLabelRenderer:IPrimitivePaneRenderer={draw:target=>{
+    if(!this.rangeMeasurements.length)return;
+    target.useMediaCoordinateSpace(({context,mediaSize})=>{
+      context.save();
+      paintMeasurements(context,this.rangeMeasurements,mediaSize.width,mediaSize.height,this.dark);
+      context.restore();
+    });
+  }};
 
   private paintStroke(context:CanvasRenderingContext2D,drawing:Drawing,points:Point[],w:number,h:number){
     const highlight=drawing.tool==="highlighter";
@@ -1317,6 +1363,7 @@ export class ChartDrawings implements IPanePrimitive<Time>{
     if(!this.drawings.length)return;
     target.useMediaCoordinateSpace(({context,mediaSize})=>{
       this.drawn=[];
+      this.rangeMeasurements.length=0;
       this.hitContext=context;
       for(const drawing of this.drawings){
         if(isAnnotation(drawing.tool)){
@@ -1363,7 +1410,8 @@ export class ChartDrawings implements IPanePrimitive<Time>{
           :drawing.tool==="fixedRangeProfile"||drawing.tool==="anchoredVolumeProfile"
             ?this.volumeProfileShape(drawing,points,mediaSize.width,mediaSize.height)
           :drawing.tool==="regressionTrend"?this.regressionShape(drawing,points,mediaSize.height)
-          :shapeFor(drawing,points,mediaSize.width,mediaSize.height,this.toY,bars);
+          :shapeFor(drawing,points,mediaSize.width,mediaSize.height,this.toY,bars,
+            hasMeasuredVolume(drawing.tool)?this.rangeVolume(drawing):null);
         if(!shape)continue;
         const position=shape.position;
         const extent=position?[{x:position.left,y:position.top},{x:position.right,y:position.bottom}]
@@ -1502,7 +1550,10 @@ export class ChartDrawings implements IPanePrimitive<Time>{
           context.font="13px sans-serif";
           context.fillText(drawing.text,shape.label.x+5,shape.label.y-5);
         }
-        if(shape.measurements)paintMeasurements(context,shape.measurements,mediaSize.width,mediaSize.height,this.dark);
+        if(shape.measurements){
+          if(hasMeasuredVolume(drawing.tool))this.rangeMeasurements.push(...shape.measurements);
+          else paintMeasurements(context,shape.measurements,mediaSize.width,mediaSize.height,this.dark);
+        }
         if(selected){
           context.fillStyle=drawing.color;
           for(const p of shape.handles??points){
@@ -1518,7 +1569,15 @@ export class ChartDrawings implements IPanePrimitive<Time>{
   constructor(private readonly toPrice:(y:number)=>number|null,private readonly toY:(price:number)=>number|null,
     private readonly dark:boolean,private readonly getCandles:()=>readonly DisplayCandle[],readonly interval:number,private readonly getVolumeCandles:()=>readonly Candle[],
     readonly calendarFrame:CalendarChartTimeframe|null=null,
-    private readonly ensureVolumeCoverage?:(start:number,end:number)=>boolean){}
+    private readonly ensureVolumeCoverage?:(start:number,end:number)=>boolean,
+    private readonly rangeCoverageKnown:()=>boolean=()=>true){}
+
+  rangeVolume(drawing: Drawing) {
+    const [first,last] = drawing.anchors;
+    return first && last && this.rangeCoverageKnown()
+      ? measuredRangeVolume(this.getCandles(), first.time, last.time)
+      : null;
+  }
 
   capturePattern(first:number,last:number){
     return copyPattern(this.getCandles(),first,last);
@@ -1732,7 +1791,7 @@ export class ChartDrawings implements IPanePrimitive<Time>{
   paneViews(){return this.views;}
   update(drawings:readonly Drawing[],selection:string){
     this.drawings=drawings;this.selection=selection;
-    if(!drawings.length)this.drawn=[];
+    if(!drawings.length){this.drawn=[];this.rangeMeasurements.length=0;}
     this.attachedTo?.requestUpdate();
   }
   size(){

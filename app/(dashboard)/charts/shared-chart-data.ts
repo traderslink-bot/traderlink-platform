@@ -12,32 +12,35 @@ type SharedStream = {
   idleClose?: ReturnType<typeof setTimeout>;
 };
 const streams = new Map<string, SharedStream>();
+type StreamObserver = (event: MessageEvent | null) => void;
+const streamObservers = new Map<string, Set<StreamObserver>>();
 const eventTypes = ["status", "price", "bar", "trading-status", "chart-correction", "history-correction", "overnight-status", "overnight-price", "overnight-bar"];
 const DAILY_STREAM_HANDOFF_MS = 1_000;
 export class ChartStreamHandle extends EventTarget {
   onerror: ((event: Event) => void) | null = null;
   private closed = false;
-  constructor(private readonly url: string, private readonly shared: SharedStream) { super(); }
+  constructor(private readonly url: string, private readonly shared: SharedStream, private readonly key = url) { super(); }
   reconnectIfClosed() {
-    if (!this.closed && this.shared.source.readyState === EventSource.CLOSED) connectStream(this.url, this.shared);
+    if (!this.closed && this.shared.source.readyState === EventSource.CLOSED) connectStream(this.url, this.key, this.shared);
   }
   close() {
     if (this.closed) return;
     this.closed = true;
     this.shared.clients.delete(this);
     if (this.shared.clients.size) return;
+    for (const observe of streamObservers.get(this.key) ?? []) observe(null);
     const release = () => {
       this.shared.idleClose = undefined;
-      if (this.shared.clients.size || streams.get(this.url) !== this.shared) return;
+      if (this.shared.clients.size || streams.get(this.key) !== this.shared) return;
       this.shared.source.close();
-      streams.delete(this.url);
+      streams.delete(this.key);
     };
     // Daily-based views replace the renderer together. Keep the current bar and connection during that handoff.
     if (this.shared.keepDuringTransition) this.shared.idleClose = setTimeout(release, DAILY_STREAM_HANDOFF_MS);
     else release();
   }
 }
-function connectStream(url: string, current: SharedStream, source = new EventSource(url)) {
+function connectStream(url: string, streamKey: string, current: SharedStream, source = new EventSource(url)) {
   current.source = source;
   current.latest.clear();
   for (const type of eventTypes) source.addEventListener(type, event => {
@@ -50,26 +53,53 @@ function connectStream(url: string, current: SharedStream, source = new EventSou
     }
     current.latest.set(key, message);
     for (const client of current.clients) client.dispatchEvent(new MessageEvent(type, { data: message.data }));
+    if (current.clients.size) for (const observe of streamObservers.get(streamKey) ?? []) observe(message);
   });
   source.onerror = event => {
     if (current.source !== source) return;
     current.latest.clear();
     for (const client of current.clients) client.onerror?.(event);
+    if (current.clients.size) for (const observe of streamObservers.get(streamKey) ?? []) observe(null);
   };
 }
-export function sharedChartStream(url: string, keepDuringTransition = false): ChartStreamHandle {
-  let shared = streams.get(url);
+
+/** Observe an exact ordinary chart URL without opening, retaining or retrying a transport. */
+export function observeSharedChartStream(url: string, observe: StreamObserver) {
+  let observers = streamObservers.get(url);
+  if (!observers) streamObservers.set(url, observers = new Set());
+  observers.add(observe);
+  const registered = observers;
+  queueMicrotask(() => {
+    const current = streams.get(url);
+    if (registered.has(observe) && current?.clients.size) for (const event of current.latest.values()) observe(event);
+  });
+  return () => {
+    registered.delete(observe);
+    if (!registered.size) streamObservers.delete(url);
+  };
+}
+
+export function sharedChartStream(url: string, keepDuringTransition = false, scope?: string): ChartStreamHandle {
+  const key = scope ? JSON.stringify([scope,url]) : url;
+  let shared = streams.get(key);
   if (!shared) {
     const source = new EventSource(url);
     shared = { source, clients: new Set(), latest: new Map(), keepDuringTransition };
-    streams.set(url, shared);
-    connectStream(url, shared, source);
+    streams.set(key, shared);
+    connectStream(url, key, shared, source);
   }
   clearTimeout(shared.idleClose);
   shared.idleClose = undefined;
-  const client = new ChartStreamHandle(url, shared); shared.clients.add(client);
+  const firstOwner = shared.clients.size === 0;
+  const client = new ChartStreamHandle(url, shared, key); shared.clients.add(client);
   const current = shared;
-  queueMicrotask(() => { if (current.clients.has(client)) for (const event of current.latest.values()) client.dispatchEvent(new MessageEvent(event.type, { data: event.data })); });
+  queueMicrotask(() => {
+    if (!current.clients.has(client)) return;
+    for (const event of current.latest.values()) {
+      client.dispatchEvent(new MessageEvent(event.type, { data: event.data }));
+      if (firstOwner) for (const observe of streamObservers.get(key) ?? []) observe(event);
+    }
+  });
   return client;
 }
 const pending = new Map<string, { controller: AbortController; result: Promise<Response>; users: number }>();

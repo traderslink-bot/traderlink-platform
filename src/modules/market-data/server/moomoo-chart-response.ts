@@ -1,6 +1,7 @@
 import "server-only";
 
 import { readAlpacaTradeCorrectionEvidence } from "@/src/modules/scanner/alpaca/client";
+import type { MiniChartWindow } from "@/src/modules/scanner/alpaca/mini-chart-history";
 import { dirname } from "node:path";
 import { resolvePlatformDatabaseConfig } from "@/src/modules/platform/server/database/platform-database-config";
 import { chartCatchUpWindow, chartHistoryPage, chartHistoryWindow } from "@/src/modules/scanner/alpaca/chart-history";
@@ -49,21 +50,21 @@ export async function readMoomooChartSplits(symbol: string) {
 export const readMoomooChartCalendar = (year: number) => services().history.forYear(year);
 export const readMoomooChartVwapSeed = (request: VwapSeedRequest) => services().vwap.read(request);
 
-export async function moomooChartResponse(request: Request, stream: boolean, symbol: string, daily: boolean, feature:MarketDataFeature="charts"): Promise<Response> {
+export async function moomooChartResponse(request: Request, stream: boolean, symbol: string, daily: boolean, feature:MarketDataFeature="charts",miniWindow?:MiniChartWindow): Promise<Response> {
   const headers = { "Cache-Control": "private, no-store" }, query = new URL(request.url).searchParams;
   const selection = marketDataSelection(feature);
   const current = () => { const now = marketDataSelection(feature); return now.provider === selection.provider && now.revision === selection.revision; };
   if (query.get("overnight") === "1") return Response.json({ error: "overnight_unavailable" }, { status: 404, headers });
   if (!stream) {
     const from = query.get("catchUpFrom"), paged = query.get("history") === "1";
-    if (from !== null && (!paged || daily || query.has("before") || query.has("recent"))) throw Error("invalid_history_range");
-    const window = from === null ? chartHistoryWindow(query.get("before"), daily, Date.now(), query.get("recent") === "1") : chartCatchUpWindow(from);
+    if (!miniWindow && from !== null && (!paged || daily || query.has("before") || query.has("recent"))) throw Error("invalid_history_range");
+    const window = miniWindow ?? (from === null ? chartHistoryWindow(query.get("before"), daily, Date.now(), query.get("recent") === "1") : chartCatchUpWindow(from));
     const history = services().history;
     const adjustment = query.get("adjustment") === "raw" ? "raw" : undefined;
     const result = await history.history({ symbol, timeframe: daily ? "1Day" : "1Min", start: window.start, end: window.end, adjustment });
     const calendar = daily ? { calendars: await history.forHistory(result.bars) } : { calendar: await history.forBars(result.bars) };
     if (!current()) return Response.json({ error: "provider_changed" }, { status: 409, headers });
-    return Response.json({ ...result, ...(paged ? chartHistoryPage(result.bars, window, daily) : { baseTimeframe: daily ? "1D" : "1m" }),
+    return Response.json({ ...result, ...(!miniWindow && paged ? chartHistoryPage(result.bars, window, daily) : { baseTimeframe: daily ? "1D" : "1m" }),
       ...(from !== null ? { catchUpFrom: window.start } : {}), adjustment: result.adjustment, ...calendar }, { headers });
   }
   let close = () => {};

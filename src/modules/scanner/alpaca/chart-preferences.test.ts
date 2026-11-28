@@ -24,6 +24,16 @@ it('stores the global toolbar preference without enabling it for other accounts'
  expect(readChartPreferences(d,'owner-b').preferences.alwaysShowDrawingToolbar).toBeUndefined();
  expect(()=>parseChartPreferences({...DEFAULT_CHART_PREFERENCES,alwaysShowDrawingToolbar:'yes'})).toThrow();
 });
+it('stores drawing pins per account in chosen order with an empty legacy default',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'chart-prefs-test-'));directories.push(dir);
+ const pinnedDrawingTools=['trendline','measure','anchoredVwap','rectangle'];
+ expect(readChartPreferences(dir,'owner-a').preferences.pinnedDrawingTools).toBeUndefined();
+ writeChartPreferences(dir,'owner-a',0,{...DEFAULT_CHART_PREFERENCES,pinnedDrawingTools});
+ expect(readChartPreferences(dir,'owner-a').preferences.pinnedDrawingTools).toEqual(pinnedDrawingTools);
+ expect(readChartPreferences(dir,'owner-b').preferences.pinnedDrawingTools).toBeUndefined();
+ for(const pins of [null,['trendline','trendline'],['bad pin'],[5]])
+  expect(()=>parseChartPreferences({...DEFAULT_CHART_PREFERENCES,pinnedDrawingTools:pins})).toThrow();
+});
 it('round-trips the autosave preference and preserves the default for existing accounts',()=>{
  expect(parseChartPreferences(DEFAULT_CHART_PREFERENCES).autosaveDrawings??true).toBe(true);
  for(const autosaveDrawings of [true,false]){
