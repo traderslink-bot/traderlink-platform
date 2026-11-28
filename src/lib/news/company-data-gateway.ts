@@ -27,6 +27,7 @@ export type CompanyRecordReadOptions = {
   asOf?: number;
   revision?: number;
   view?: "detail";
+  listingEvidence?: true;
 };
 
 async function readStoredCompanyData<T>(resource: "snapshots" | "profile-history", query: URLSearchParams) {
@@ -39,10 +40,16 @@ async function readStoredCompanyData<T>(resource: "snapshots" | "profile-history
     if (url.username || url.password || url.search || url.hash || (url.protocol !== "https:" && !local)) return null;
     url.pathname = url.pathname.replace(/\/company-data\/?$/, "").replace(/\/$/, "") + "/traderslink/v1/company/" + resource;
     url.search = query.toString();
-    const response = await fetch(url, {
+    const request: RequestInit = {
       headers: { Authorization: `Bearer ${token}` }, redirect: "error", cache: "no-store",
       signal: AbortSignal.timeout(10_000),
-    });
+    };
+    let response = await fetch(url, request);
+    if (response.status === 400 && resource === "snapshots" && query.has("listing")) {
+      await response.body?.cancel().catch(() => {});
+      url.searchParams.delete("listing");
+      response = await fetch(url, request);
+    }
     if (!response.ok) return null;
     return await response.json() as T;
   } catch { return null; }
@@ -56,6 +63,9 @@ export async function readCompanyRecords<T>(symbols: readonly string[], options:
   if (options.asOf !== undefined) query.set("asOf", String(options.asOf));
   if (options.revision !== undefined) query.set("revision", String(options.revision));
   if (options.view) query.set("view", options.view);
+  if (options.listingEvidence && symbols.length === 1 && options.asOf === undefined && options.revision === undefined) {
+    query.set("listing", "1");
+  }
   return readStoredCompanyData<T>("snapshots", query);
 }
 

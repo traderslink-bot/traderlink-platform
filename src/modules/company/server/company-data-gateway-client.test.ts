@@ -2,7 +2,7 @@
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 const state=vi.hoisted(()=>({cache:new Map<string,Promise<unknown>>()}));
 vi.mock('next/cache',()=>({unstable_cache:(read:()=>Promise<unknown>,keys:string[])=>()=>{const key=JSON.stringify(keys);let value=state.cache.get(key);if(!value){value=read();state.cache.set(key,value);}return value;}}));
-import {readCompanyData,readCompanyProfileHistory} from '@/src/lib/news/company-data-gateway';
+import {readCompanyData,readCompanyProfileHistory,readCompanyRecords} from '@/src/lib/news/company-data-gateway';
 import {encodeCompanyData} from '../company-data-wire.mjs';
 beforeEach(()=>{state.cache.clear();vi.stubEnv('NODE_ENV','production');vi.stubEnv('TRADERLINK_COMPANY_DATA_GATEWAY_URL','https://gateway.example/private/company-data');vi.stubEnv('TRADERLINK_COMPANY_DATA_GATEWAY_TOKEN','fixture-only-token');});
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();});
@@ -20,5 +20,16 @@ describe('Company gateway consumer compatibility',()=>{
   const [url,options]=transport.mock.calls[0];
   expect(String(url)).toBe('https://gateway.example/private/traderslink/v1/company/profile-history?symbol=AAPL&asOf=1795870800000&revision=14&limit=3');
   expect(options).toMatchObject({cache:'no-store',headers:{Authorization:'Bearer fixture-only-token'}});
+ });
+ it('keeps Company Details readable during a gateway rollout',async()=>{
+  const urls:string[]=[];
+  const snapshot={revision:10,companies:[{symbol:'SHFS'}]};
+  const transport=vi.fn<typeof fetch>(async input=>{
+   urls.push(String(input));
+   return new URL(String(input)).searchParams.has('listing') ? new Response(null,{status:400}) : Response.json(snapshot);
+  });
+  vi.stubGlobal('fetch',transport);
+  expect(await readCompanyRecords(['SHFS'],{listingEvidence:true})).toEqual(snapshot);
+  expect(urls.map(url=>new URL(url).search)).toEqual(['?symbol=SHFS&listing=1','?symbol=SHFS']);
  });
 });

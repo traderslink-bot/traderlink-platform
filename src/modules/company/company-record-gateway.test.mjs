@@ -31,6 +31,11 @@ test("native snapshot route serves pinned reads and leaves provider access scope
       const recovery = store.claim(2000, 100, "finnhub");
       assert.equal(recovery.workKey, metrics.workKey);
       assert.ok(store.complete(recovery, 2001, { yield: 0 }));
+      store.reconcileListingEvidence({
+        tradingDate:"2026-11-27",observedAtUtc:new Date(Date.now()-500).toISOString(),
+        source:"https://api.nasdaq.com/api/screener/stocks",
+        listings:[{symbol:"OUTSIDE",exchange:"NYSE",name:"Outside",securityType:"COMMON",marketCapUsd:900_000_000}],
+      },Date.now());
     } finally { store.close(); }
     await writeFile(config, JSON.stringify({ token, pcProfileToken: pcToken, companyRecordStore: path, finnhubToken: "fixture-provider-key" }), { mode: 0o600 });
 
@@ -64,6 +69,12 @@ test("native snapshot route serves pinned reads and leaves provider access scope
     assert.equal(byDate.revision, outageRevision);
     assert.equal(byDate.companies[1].state, "pending");
     assert.deepEqual(upstream, []);
+    const crossCheck = await read("symbol=OUTSIDE&listing=1").then(r=>r.json());
+    assert.equal(crossCheck.companies[0].listingEvidence.marketCapUsd, 900_000_000);
+    assert.equal((await read("symbol=OUTSIDE&listing=1&asOf=1000")).status,400);
+    assert.equal((await read("symbol=OUTSIDE&listing=1", pcToken)).status,403);
+    const ordinary = await read("symbol=OUTSIDE").then(r=>r.json());
+    assert.equal(ordinary.companies[0].listingEvidence, undefined);
 
     const gateway = `http://127.0.0.1:${port}`;
     const get = (path, key = token) => fetch(gateway + path, {headers:{Authorization:"Bearer " + key}});

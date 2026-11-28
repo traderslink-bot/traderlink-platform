@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { qualifyCompanyListingEvidence } from "./company-listing-check.mjs";
 
 const symbolPattern = /^[A-Z][A-Z0-9.-]{0,15}$/;
 const digestPattern = /^[a-f0-9]{64}$/;
@@ -44,19 +45,25 @@ export function qualifyCompanyRosterExport(input, previous, now) {
     calendarFrom: calendar.from, calendarThrough: calendar.through,
     calendarDigest: calendar.digest, calendarEvidenceDigest: calendar.evidenceDigest, tradingDates,
   };
-  if (previous && Object.keys(evidence).every(key => JSON.stringify(evidence[key]) === JSON.stringify(previous[key]))) return null;
+  const listingEvidence = qualifyCompanyListingEvidence(input.listingEvidence, tradingDates.findLast(date => date <= today), now);
+  const unchanged = previous && Object.keys(evidence).every(key => JSON.stringify(evidence[key]) === JSON.stringify(previous[key]));
+  if (unchanged && !listingEvidence) return null;
   return {
-    revision: (previous?.revision ?? 0) + 1, tickers: members, tradingDates,
+    revision: unchanged ? previous.revision : (previous?.revision ?? 0) + 1, tickers: members, tradingDates,
+    ...(listingEvidence ? { listingEvidence } : {}),
     publisher: evidence,
   };
 }
 
-export async function readCompanyRosterExport({ url: inputUrl, token }, previous, now, request = fetch) {
+export async function readCompanyRosterExport({ url: inputUrl, token }, previous, now, request = fetch, listingObservedAfter) {
   const url = new URL(inputUrl);
   if (url.protocol !== "https:" || url.username || url.password || url.hash || url.search ||
       typeof token !== "string" || token.length < 32) throw new Error("Invalid company roster export configuration");
   const response = await request(url, {
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    headers: {
+      Authorization: `Bearer ${token}`, Accept: "application/json",
+      ...(listingObservedAfter !== undefined ? { "X-TraderLink-Listing-Observed-After": listingObservedAfter } : {}),
+    },
     cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) throw new Error("Company roster export unavailable");

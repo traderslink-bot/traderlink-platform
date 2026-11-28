@@ -92,6 +92,7 @@ export function startCompanyRefreshWorker({
   let stopped = false;
   let plannedAt = -Infinity;
   let feedCheckedAt = -Infinity;
+  let listingCheckedAt = -Infinity;
 
   async function issuerDirectory(background = false) {
     const directory = await provider("directory", "", false, background);
@@ -103,8 +104,21 @@ export function startCompanyRefreshWorker({
 
   async function importRoster(clock) {
     const current = store.readWorkerState("publishedRoster");
-    const input = await loadRoster(current, clock);
-    if (!input || input.revision <= (current?.revision ?? 0)) return current;
+    const requestEvidence = clock - listingCheckedAt >= 15 * minute;
+    if (requestEvidence) listingCheckedAt = clock;
+    const listingObservedAfter = requestEvidence ? store.listingEvidenceState()?.observedAtUtc ?? "" : undefined;
+    const input = await loadRoster(current, clock, listingObservedAfter);
+    if (!input) return current;
+    const reconcileEvidence = () => {
+      if (input.listingEvidence) {
+        try { store.reconcileListingEvidence(input.listingEvidence, clock); }
+        catch { onError("listing_evidence"); }
+      }
+    };
+    if (input.revision <= (current?.revision ?? 0)) {
+      reconcileEvidence();
+      return current;
+    }
     // A fresh listing can start its independent profile and metrics work before
     // it has a SEC association. A separate directory check resolves that gap.
     const issuerBySymbol = await issuerDirectory().catch(() => new Map());
@@ -113,6 +127,7 @@ export function startCompanyRefreshWorker({
     store.reconcileRoster(input.revision, rows.map(row => ({
       symbol: row.symbol, cik: row.cik ?? issuerBySymbol.get(row.symbol) ?? null,
     })), clock, state);
+    reconcileEvidence();
     return state;
   }
 
@@ -294,6 +309,11 @@ export function startCompanyRefreshWorker({
     if (job.source === "metrics" && previous.lastSuccessAt != null &&
         localDate(previous.lastSuccessAt) === localDate(clock)) return store.settle(job, clock);
     const symbol = job.subject.split("/")[0];
+    if (job.workKey.startsWith("listing-check/")) {
+      const listing = store.qualifiedListingEvidence(symbol, clock);
+      if (!listing || job.workKey !== "listing-check/" + listing.tradingDate ||
+          previous.lastSuccessAt >= Date.parse(listing.observedAtUtc)) return store.settle(job, clock);
+    }
     const payload = await provider(job.source, symbol, true, background);
     if (!isRecord(payload) || Object.hasOwn(payload, "error")) throw new Error("Invalid Finnhub result");
     if (job.source === "profile") {

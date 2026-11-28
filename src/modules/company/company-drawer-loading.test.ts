@@ -13,7 +13,7 @@ const fixture = vi.hoisted(() => ({
   chartsAccess: false,
   scannerMember: true,
   marketSymbol: false,
-  recordsRead: vi.fn<(symbols: readonly string[]) => Promise<unknown>>(async () => null),
+  recordsRead: vi.fn<(symbols: readonly string[], options?: {listingEvidence?: true}) => Promise<unknown>>(async () => null),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/src/lib/news/company-data-gateway", () => ({ readCompanyData: fixture.companyRead, readCompanyRecords: fixture.recordsRead }));
@@ -108,13 +108,13 @@ it("serves an off-roster issuer on demand with persisted reads enabled", async (
   expect(full.status).toBe(200);
   expect(await full.json()).toMatchObject({scannerMember:false,company:{name:"Large Corp",filingsAvailable:true}});
   expect(fixture.companyRead).toHaveBeenCalledWith("facts","CIK0000001000.json");
-  expect(fixture.recordsRead).toHaveBeenCalledWith(["TEST"]);
+  expect(fixture.recordsRead).toHaveBeenCalledWith(["TEST"], {listingEvidence:true});
 
   fixture.scannerMember = true;
   fixture.companyRead.mockClear();
   const rosterResult = await GET(request("overview"));
   expect(await rosterResult.json()).toMatchObject({scannerMember:true,company:{symbol:"TEST"}});
-  expect(fixture.recordsRead).toHaveBeenCalledWith(["TEST"]);
+  expect(fixture.recordsRead).toHaveBeenCalledWith(["TEST"], {listingEvidence:true});
   expect(fixture.companyRead).not.toHaveBeenCalled();
 });
 
@@ -132,6 +132,31 @@ it("serves saved off-roster data and filing evidence without requesting provider
     scannerMember:false,company:{name:"Large Corp",metrics:{beta:1},filings:[{form:"10-K"}]},
   });
   expect(fixture.companyRead).not.toHaveBeenCalled();
+});
+
+it("cross-checks an off-roster profile and fills an empty listing field without substituting market caps", async () => {
+  vi.stubEnv("TRADERLINK_COMPANY_PERSISTED_READS", "1");
+  fixture.scannerMember = false;
+  const listingEvidence = {
+    symbol:"TEST",name:"Listed Company Common Stock",exchange:"NASDAQ",securityType:"COMMON",
+    marketCapUsd:800_000_000,tradingDate:"2026-11-27",observedAtUtc:"2026-11-27T14:00:00.000Z",
+    source:"https://api.nasdaq.com/api/screener/stocks",
+  };
+  fixture.recordsRead.mockResolvedValue({companies:[{listingEvidence}]});
+  const fallback = await GET(request("overview"));
+  expect(fallback.status).toBe(200);
+  expect(await fallback.json()).toMatchObject({
+    scannerMember:false,company:{name:listingEvidence.name,profile:{exchange:"NASDAQ"}},
+  });
+  fixture.companyRead.mockImplementation(async kind => kind === "profile"
+    ? {ticker:"TEST",name:"Listed Company",currency:"USD",marketCapitalization:1400} : null);
+  const compared = await GET(request("overview"));
+  expect(await compared.json()).toMatchObject({
+    scannerMember:false,company:{
+      profile:{exchange:"NASDAQ",marketCapitalization:1400},
+      listingEvidence:{securityType:"COMMON",tradingDate:"2026-11-27",marketCapDifference:.75},
+    },
+  });
 });
 
 it("accepts a market-supported symbol without an issuer profile and rejects an unresolved symbol", async () => {

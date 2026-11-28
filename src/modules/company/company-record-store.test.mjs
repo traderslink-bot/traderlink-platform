@@ -186,3 +186,46 @@ test("keeps empty profiles unknown and excludes a prior issuer from the current 
     rmSync(folder, {recursive:true,force:true});
   }
 });
+
+test("reprioritizes comparable profile discrepancies without changing broad company coverage", () => {
+  const store = openCompanyRecordStore(":memory:");
+  try {
+    const clock = Date.parse("2026-11-27T19:30:00Z");
+    const backgrounds = [{symbol:"BIG",cik:null},{symbol:"MEGA",cik:null},{symbol:"FOREIGN",cik:null}];
+    store.reconcileRoster(1, [CLRO], clock - 60_000);
+    store.reconcileBackgroundRoster(backgrounds, clock - 60_000);
+    for (let count = 0; count < 2; count++) {
+      const job = store.claim(clock - 50_000, 120_000, "finnhub");
+      store.complete(job, clock - 49_000, job.source === "profile"
+        ? {ticker:"CLRO",name:"ClearOne Inc.",exchange:"NASDAQ",currency:"USD",marketCapitalization:20} : {});
+    }
+    for (const row of store.listBackground()) {
+      store.enqueue(`${row.symbol}/${row.identity}`, "profile", "week/initial", clock - 40_000, -2);
+    }
+    for (let count = 0; count < 3; count++) {
+      const job = store.claim(clock - 39_000, 120_000, "finnhub", true);
+      const ticker = job.subject.split("/")[0];
+      store.complete(job, clock - 38_000, {ticker,name:ticker,exchange:"NASDAQ NMS",marketCapitalization:3000,
+        currency:ticker === "FOREIGN" ? "CAD" : "USD"});
+    }
+    const snapshot = {
+      tradingDate:"2026-11-27", observedAtUtc:new Date(clock - 1000).toISOString(),
+      source:"https://api.nasdaq.com/api/screener/stocks",
+      listings:[
+        {symbol:"CLRO",name:"ClearOne Inc. Common Stock",exchange:"NASDAQ",marketCapUsd:25_000_000,securityType:"COMMON"},
+        {symbol:"BIG",name:"BIG Corp",exchange:"NASDAQ",marketCapUsd:900_000_000,securityType:"COMMON"},
+        {symbol:"FOREIGN",name:"FOREIGN Corp",exchange:"NASDAQ",marketCapUsd:900_000_000,securityType:"COMMON"},
+      ],
+    };
+    assert.equal(store.reconcileListingEvidence(snapshot, clock), true);
+    assert.equal(store.reconcileListingEvidence(snapshot, clock+1), false);
+    assert.equal(store.claim(clock, 120_000, "finnhub"), undefined);
+    const refresh = store.claim(clock, 120_000, "finnhub", true);
+    assert.equal(refresh.workKey, "listing-check/2026-11-27");
+    assert.match(refresh.subject, /^BIG\//);
+    assert.equal(store.claim(clock, 120_000, "finnhub", true), undefined);
+    assert.deepEqual(store.listBackground().map(row=>row.symbol), ["BIG","FOREIGN","MEGA"]);
+    assert.equal(store.qualifiedListingEvidence("BIG",clock).marketCapUsd, 900_000_000);
+    assert.equal(store.qualifiedListingEvidence("BIG",clock+97*3600_000), null);
+  } finally { store.close(); }
+});

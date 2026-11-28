@@ -263,3 +263,37 @@ test("keeps the annual filing pending through a facts outage, unrelated release 
     await rm(folder, { recursive: true, force: true });
   }
 });
+
+test("qualifies listing evidence independently of changes to the primary roster revision", () => {
+  const now = Date.parse("2026-11-28T17:00:00Z");
+  const calendar = { from: "2026-11-25", through: "2026-11-30", tradingDates: ["2026-11-25","2026-11-27","2026-11-30"] };
+  const input = {
+    sourceDate:"2026-11-27", acceptedAtUtc:"2026-11-27T15:00:00.000Z", tickers:["SCANNER"],
+    calendar:{...calendar, digest:createHash("sha256").update(JSON.stringify(calendar)).digest("hex"), evidenceDigest:"a".repeat(64)},
+  };
+  const first = qualifyCompanyRosterExport(input, null, now);
+  const previous = {...first.publisher, revision:first.revision};
+  const listingEvidence = {
+    tradingDate:"2026-11-27", observedAtUtc:"2026-11-27T22:00:00.000Z",
+    source:"https://api.nasdaq.com/api/screener/stocks", currency:"USD",
+    coverage:["NASDAQ","NYSE","AMEX"].map(exchange=>({exchange,status:"complete"})),
+    listings:[
+      {symbol:"BIG",exchange:"NASDAQ",name:"Big Co",marketCapUsd:800_000_000,securityType:"COMMON"},
+      {symbol:"UNKNOWN",exchange:"NYSE",name:"Unknown Corp",marketCapUsd:null,securityType:null},
+      {symbol:"DUAL",exchange:"NYSE",marketCapUsd:null},
+      {symbol:"DUAL",exchange:"NASDAQ",marketCapUsd:null},
+    ],
+  };
+  const update = qualifyCompanyRosterExport({...input,listingEvidence}, previous, now);
+  assert.equal(update.revision, first.revision);
+  assert.deepEqual(update.listingEvidence.listings.map(row=>row.symbol), ["BIG","UNKNOWN"]);
+  assert.equal(update.listingEvidence.listings[1].marketCapUsd, null);
+  for (const unsupported of [
+    {...listingEvidence,tradingDate:"2026-11-25"},
+    {...listingEvidence,observedAtUtc:"2026-11-29T22:00:00.000Z"},
+    {...listingEvidence,coverage:listingEvidence.coverage.slice(1)},
+  ]) {
+    assert.equal(qualifyCompanyRosterExport({...input,listingEvidence:unsupported}, previous, now), null);
+    assert.equal(qualifyCompanyRosterExport({...input,listingEvidence:unsupported}, null, now).revision, 1);
+  }
+});

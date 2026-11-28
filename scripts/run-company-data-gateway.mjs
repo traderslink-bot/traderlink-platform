@@ -174,16 +174,19 @@ function readSnapshots(url) {
   const asOf = url.searchParams.get("asOf");
   const revision = url.searchParams.get("revision");
   const view = url.searchParams.get("view");
+  const listingEvidence = url.searchParams.get("listing");
   if (symbols.length === 0 || symbols.length > 128 || new Set(symbols).size !== symbols.length ||
       symbols.some(symbol => !/^[A-Z][A-Z0-9.-]{0,15}$/.test(symbol)) ||
       (view !== null && (view !== "detail" || symbols.length !== 1)) ||
-      ["asOf", "revision", "view"].some(key => url.searchParams.getAll(key).length > 1) ||
-      [...url.searchParams.keys()].some(key => !["symbol", "asOf", "revision", "view"].includes(key)) ||
+      (listingEvidence !== null && (listingEvidence !== "1" || symbols.length !== 1 || asOf !== null || revision !== null)) ||
+      ["asOf", "revision", "view", "listing"].some(key => url.searchParams.getAll(key).length > 1) ||
+      [...url.searchParams.keys()].some(key => !["symbol", "asOf", "revision", "view", "listing"].includes(key)) ||
       [asOf, revision].some(value => value !== null && (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))))) return null;
   return store.read(symbols, {
     asOf: asOf === null ? undefined : Number(asOf),
     revision: revision === null ? undefined : Number(revision),
     includeDetail: view === "detail",
+    listingEvidence: listingEvidence === "1",
   });
 }
 
@@ -232,7 +235,7 @@ const server = createServer(async (request, response) => {
 server.listen(3043, "127.0.0.1");
 if (rosterPath || rosterExport) startCompanyRefreshWorker({
   store,
-  loadRoster: rosterExport ? (previous, now) => readCompanyRosterExport(rosterExport, previous, now) : () => readCompanyRoster(rosterPath),
+  loadRoster: rosterExport ? (previous, now, listingObservedAfter) => readCompanyRosterExport(rosterExport, previous, now, fetch, listingObservedAfter) : () => readCompanyRoster(rosterPath),
   loadBackgroundRoster: rosterExport ? readBackgroundCompanyRoster : undefined,
   canRunBackground,
   provider: workerProvider,

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { compareCompanyListing, companyListingEvidenceMaxAge, latestCompanyListingSession } from "./company-listing-check.mjs";
 import { companyProfileObservation, unavailableCompanyProfile } from "./company-profile-observation.mjs";
 
 const symbolFormat = /^[A-Z][A-Z0-9.-]{0,15}$/;
@@ -49,6 +50,9 @@ export function openCompanyRecordStore(path) {
     ) STRICT;
     CREATE INDEX IF NOT EXISTS company_profile_observations_point_in_time
       ON company_profile_observations(symbol, observed_at, revision);
+    CREATE TABLE IF NOT EXISTS company_scanner_listing_evidence (
+      symbol TEXT PRIMARY KEY, payload TEXT NOT NULL
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS company_source_versions (
       subject TEXT NOT NULL, source TEXT NOT NULL, revision INTEGER NOT NULL,
       checked_at INTEGER NOT NULL, value_revision INTEGER, state TEXT NOT NULL,
@@ -174,6 +178,9 @@ export function openCompanyRecordStore(path) {
     SELECT identity, cik FROM company_listings
     WHERE symbol = ? AND identity = ? AND revision <= ? ORDER BY revision DESC LIMIT 1
   `);
+  const clearListingEvidence = db.prepare("DELETE FROM company_scanner_listing_evidence");
+  const addListingEvidence = db.prepare("INSERT INTO company_scanner_listing_evidence VALUES (?, ?)");
+  const findListingEvidence = db.prepare("SELECT payload FROM company_scanner_listing_evidence WHERE symbol = ?");
   const workerState = db.prepare("SELECT value FROM company_worker_state WHERE key = ?");
   const saveWorkerState = db.prepare("INSERT INTO company_worker_state VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
 
@@ -259,6 +266,21 @@ export function openCompanyRecordStore(path) {
     return observations;
   }
 
+  function listingEvidenceState() {
+    return JSON.parse(workerState.get("scannerListingEvidence")?.value ?? "null");
+  }
+
+  function qualifiedListingEvidence(symbol, now) {
+    const capture = listingEvidenceState();
+    if (!capture) return null;
+    const age = now - Date.parse(capture.observedAtUtc);
+    if (age < 0 || age > companyListingEvidenceMaxAge) return null;
+    const tradingDates = JSON.parse(workerState.get("publishedRoster")?.value ?? "null")?.tradingDates;
+    if (tradingDates?.length && latestCompanyListingSession(tradingDates, now) !== capture.tradingDate) return null;
+    const row = findListingEvidence.get(symbol);
+    return row ? { ...JSON.parse(row.payload), ...capture } : null;
+  }
+
   return {
     activeProfileListing,
     recordProfileObservation(symbol, payload, observedAt, acquisition = "on-demand", listing = activeProfileListing(symbol)) {
@@ -292,6 +314,40 @@ export function openCompanyRecordStore(path) {
       const current = latest && listing?.active && latest.listing.companyRecordIdentity !== listing.identity
         ? profileHistoryAt(symbol, pinned, cutoff, 1, listing.identity)[0] ?? null : latest;
       return { symbol, revision: pinned, current, observations };
+    },
+    listingEvidenceState,
+    qualifiedListingEvidence,
+    reconcileListingEvidence(snapshot, now) {
+      const previous = listingEvidenceState();
+      if (previous && snapshot.observedAtUtc <= previous.observedAtUtc) return false;
+      const { listings, ...capture } = snapshot;
+      return transaction(() => {
+        clearListingEvidence.run();
+        const targets = new Map(listings.map(listing => [listing.symbol, listing]));
+        for (const listing of listings) addListingEvidence.run(listing.symbol, JSON.stringify(listing));
+        saveWorkerState.run("scannerListingEvidence", JSON.stringify(capture));
+
+        const observedAt = Date.parse(capture.observedAtUtc);
+        for (const tier of [allActive, allBackground]) {
+          const issues = [];
+          for (const { symbol, identity } of tier.all()) {
+            const listing = targets.get(symbol);
+            if (!listing) continue;
+            const subject = `${symbol}/${identity}`;
+            const saved = getSource(subject, "profile", Number.MAX_SAFE_INTEGER);
+            if (!saved.value || saved.lastSuccessAt >= observedAt) continue;
+            const check = compareCompanyListing(listing, saved.value);
+            if (check.exchangeMismatch || check.nameMismatch || (check.marketCapDifference ?? 0) >= 0.5) {
+              issues.push({ subject, score: Number(check.exchangeMismatch) * 4 + Number(check.nameMismatch) * 2 + Math.min(1, check.marketCapDifference ?? 0) });
+            }
+          }
+          issues.sort((a, b) => b.score - a.score || a.subject.localeCompare(b.subject));
+          for (const { subject } of issues.slice(0, 16)) {
+            enqueueJob.run(subject, "profile", "listing-check/" + capture.tradingDate, now, tier === allActive ? 1 : -1);
+          }
+        }
+        return true;
+      });
     },
     // Validate and accept one complete roster at a time. Same-issuer
     // re-admission can reuse retained facts. A resolved CIK change starts a new identity.
@@ -441,16 +497,19 @@ export function openCompanyRecordStore(path) {
     readSource(subject, source, includeDetail = false) {
       return getSource(subject, source, latestRevision.get().revision, includeDetail);
     },
-    read(symbols, { asOf, revision, includeDetail = false } = {}) {
+    read(symbols, { asOf, revision, includeDetail = false, listingEvidence = false } = {}) {
       const pinned = readRevision(asOf, revision);
       return {
         revision: pinned,
         companies: symbols.map(symbol => {
           const listing = latestListing.get(symbol, pinned);
-          if (!listing) return { symbol, state: "pending" };
+          const evidence = listingEvidence && asOf === undefined && revision === undefined
+            ? qualifiedListingEvidence(symbol, Date.now()) : null;
+          const listingFields = evidence ? { listingEvidence: evidence } : {};
+          if (!listing) return { symbol, state: "pending", ...listingFields };
           const subject = `${symbol}/${listing.identity}`;
           return {
-            symbol, tracked: listing.active === 1, cik: listing.cik,
+            symbol, tracked: listing.active === 1, cik: listing.cik, ...listingFields,
             ...(listing.active === 2 ? { background: true } : {}),
             profile: getSource(subject, "profile", pinned),
             metrics: getSource(subject, "metrics", pinned),

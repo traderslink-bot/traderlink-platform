@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { CoachUsEquitiesReviewCalendarService } from "@/src/modules/coach/server/market-calendar/coach-us-equities-review-calendar-service";
 import { resolvePlatformDatabaseConfig } from "@/src/modules/platform/server/database/platform-database-config";
 import { isAuthorizedCompanyRosterRequest } from "@/src/modules/scanner/live/server/company-roster-request-authorization";
+import { ListingHistory } from "@/src/modules/scanner/live/server/listing-history";
 import { UniverseStore } from "@/src/modules/scanner/live/server/universe-store";
 import { easternClock } from "@/src/modules/scanner/live/sessions";
 
@@ -36,16 +37,29 @@ export async function GET(request: Request) {
     return new Response(null, { status: 401, headers });
 
   try {
-    const date = easternClock(Date.now()).date;
-    const store = new UniverseStore(join(dirname(resolvePlatformDatabaseConfig().databasePath), "scanner-live-v1"));
+    const now = new Date(Date.now());
+    const date = easternClock(now.getTime()).date;
+    const directory = join(dirname(resolvePlatformDatabaseConfig().databasePath), "scanner-live-v1");
+    const store = new UniverseStore(directory);
     const roster = await store.readLatestOnOrBefore(date);
     if (!roster || !roster.stocks.length) return new Response(null, { status: 503, headers });
     if (!calendar || date < calendar.from || date > calendar.through) calendar = calendarFor(date);
+    const listingObservedAfter = request.headers.get("x-traderlink-listing-observed-after");
+    let listingEvidence;
+    if (listingObservedAfter !== null) {
+      try {
+        const snapshot = new ListingHistory(join(directory, "listing-history.sqlite")).readAsOf(date, now);
+        const latestSession = calendar.tradingDates.findLast(session => session <= date);
+        if (snapshot && snapshot.tradingDate === latestSession && snapshot.observedAtUtc > listingObservedAfter &&
+            Buffer.byteLength(JSON.stringify(snapshot)) < 1_500_000) listingEvidence = snapshot;
+      } catch { /* The existing roster is available independently of listing evidence. */ }
+    }
     return Response.json({
       sourceDate: roster.tradingDate,
       acceptedAtUtc: roster.acceptedAtUtc,
       tickers: roster.stocks.map(stock => stock.symbol).sort(),
       calendar,
+      listingEvidence,
     }, { headers });
   } catch {
     return new Response(null, { status: 503, headers });

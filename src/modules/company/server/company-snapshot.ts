@@ -1,3 +1,4 @@
+import { compareCompanyListing } from "../company-listing-check.mjs";
 import { companyProfileFacts, companyMetricFacts } from "../company-data-wire.mjs";
 import "server-only";
 import { extractReportedCompanyFacts, selectReportedStatements } from "../company-reported-facts.mjs";
@@ -48,7 +49,18 @@ type PreliminaryFigure = {
   reconciledFiling?: string;
   filedValue?: number;
 };
+type CompanyListingEvidence = {
+  symbol: string;
+  exchange: "NASDAQ" | "NYSE" | "AMEX";
+  name: string | null;
+  securityType: string | null;
+  marketCapUsd: number | null;
+  tradingDate: string;
+  observedAtUtc: string;
+  source: string;
+};
 type PersistedCompany = {
+  listingEvidence?: CompanyListingEvidence;
   background?: boolean;
   cik?: string | null;
   profile?: { value?: Record<string, unknown> | null };
@@ -76,8 +88,22 @@ function formatFiscalYearEnd(fiscalYearEnd?: string) {
     : undefined;
 }
 
+function withListingEvidence<T extends {profile: Record<string,unknown> | null; name?: string}>(
+  company: T, evidence: CompanyListingEvidence | undefined,
+) {
+  if (!evidence) return company;
+  const check = compareCompanyListing(evidence, { ...company.profile, name: company.profile?.name ?? company.name });
+  const canFill = !check.exchangeMismatch && !check.nameMismatch;
+  return {
+    ...company,
+    name: company.name ?? (canFill ? evidence.name ?? undefined : undefined),
+    profile: canFill && !company.profile?.exchange ? { ...company.profile, exchange: evidence.exchange } : company.profile,
+    listingEvidence: { ...evidence, ...check },
+  };
+}
+
 async function readPersistedCompanySnapshot(symbol: string, view: "full" | "overview") {
-  const record = await readCompanyRecords<{ companies: PersistedCompany[] }>([symbol]);
+  const record = await readCompanyRecords<{ companies: PersistedCompany[] }>([symbol], { listingEvidence: true });
   const snapshot = record?.companies[0];
   const sec = snapshot?.sec?.value;
   const profile = snapshot?.profile?.value ?? null;
@@ -91,14 +117,15 @@ async function readPersistedCompanySnapshot(symbol: string, view: "full" | "over
     filingsAvailable: view === "full" && Boolean(sec?.filingCoverage?.complete),
     preliminary: view === "full" ? sec?.earnings?.flatMap(release => release.figures) ?? [] : [],
     financials: view === "full" ? [...(sec?.statements.interim?.facts ?? []), ...(sec?.statements.annual?.facts ?? [])] : [],
-  }, background: snapshot?.background === true };
+  }, background: snapshot?.background === true, listingEvidence: snapshot?.listingEvidence };
 }
 
 export async function readCompanySnapshot(symbol:string, view:"full"|"overview"="full", onDemand=false) {
   const persisted = process.env.TRADERLINK_COMPANY_PERSISTED_READS === "1" ? await readPersistedCompanySnapshot(symbol, view) : undefined;
-  if (persisted && !onDemand) return persisted.company;
+  const listingEvidence = persisted?.listingEvidence;
+  if (persisted && !onDemand) return withListingEvidence(persisted.company, listingEvidence);
   const saved = persisted?.background ? persisted.company : undefined;
-  if (saved?.profile && saved.metrics && (view === "overview" || saved.filingsAvailable)) return saved;
+  if (saved?.profile && saved.metrics && (view === "overview" || saved.filingsAvailable)) return withListingEvidence(saved, listingEvidence);
 
   const profileRequest=saved?.profile ?? json<Record<string,unknown>>("profile",symbol);
   const directoryRequest=!saved?.cik&&(view==="full"||onDemand)?json<CompanyDirectory>("directory"):null;
@@ -134,10 +161,10 @@ export async function readCompanySnapshot(symbol:string, view:"full"|"overview"=
   const profileFacts=companyProfileFacts(profile);
   const publicProfile:Record<string,unknown>|null=saved?.profile??(profileFacts?{...profileFacts,industry:profileFacts.industry??profileFacts.finnhubIndustry}:null);
   if(publicProfile){delete publicProfile.finnhubIndustry;delete publicProfile.logo;}
-  return {symbol,cik,companyProfile,headquarters:headquarters||saved?.headquarters||"",fiscalYearEndLabel:fiscalYearEndLabel??saved?.fiscalYearEndLabel,
+  return withListingEvidence({symbol,cik,companyProfile,headquarters:headquarters||saved?.headquarters||"",fiscalYearEndLabel:fiscalYearEndLabel??saved?.fiscalYearEndLabel,
     name:submissions?.name??saved?.name??company?.title,sic:submissions?.sicDescription??saved?.sic,profile:publicProfile,
     metrics:saved?.metrics??(metrics?.metric?companyMetricFacts(metrics.metric):null),
     filings:saved?.filingsAvailable?saved.filings:unique,filingsAvailable:Boolean(saved?.filingsAvailable||submissions),
     preliminary:saved?.preliminary??[] as PreliminaryFigure[],
-    financials:saved?.filingsAvailable?saved.financials:reportedFacts(data?.facts??{},profile?.currency,statementFilings,today)};
+    financials:saved?.filingsAvailable?saved.financials:reportedFacts(data?.facts??{},profile?.currency,statementFilings,today)}, listingEvidence);
 }
