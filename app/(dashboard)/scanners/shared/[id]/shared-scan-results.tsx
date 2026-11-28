@@ -8,6 +8,8 @@ import { PLATFORM_MUTATION_REQUEST_HEADER } from "@/src/modules/platform/contrac
 import { customIndicatorTitle } from "@/src/modules/scanner/custom/custom-indicator";
 import { EMPTY_SCAN, SCAN_METRICS, type ScanRule } from "@/src/modules/scanner/custom/definition";
 import { SHARED_SCAN_PATH, type SharedScanView } from "@/src/modules/scanner/custom/sharing";
+import { ScanChartScope, ScanChartTimeframe, defaultResultTimeframe } from "../../../screeners/scanner-result-chart-controls";
+import { CustomCardChartControl, useCustomCardChart } from "../../custom-card-chart-control";
 import { CustomScanResults } from "../../custom-scan-results";
 import { useCustomScanResults } from "../../use-custom-scans";
 
@@ -32,6 +34,8 @@ function ruleSummary(rule: ScanRule) {
 }
 
 export function SharedScanResults({ share }: { share: SharedScanView }) {
+  const [view,setView]=useState<"chart"|"table"|"cards"|"two-rows">("table");
+  const [cardChart,setCardChart]=useCustomCardChart("shared:"+share.id);
   const [page, setPage] = useState(1);
   const [chart, setChart] = useState<string>();
   const [copyOpen, setCopyOpen] = useState(false);
@@ -65,7 +69,7 @@ export function SharedScanResults({ share }: { share: SharedScanView }) {
     }
   }
 
-  return <DashboardPanel title={share.name} action={share.definition ? <Button size="small" variant="outlined" onClick={() => {
+  return <ScanChartScope scanId={"shared:"+share.id} initialFrame={defaultResultTimeframe(definition)}><DashboardPanel title={share.name} action={share.definition ? <Button size="small" variant="outlined" onClick={() => {
     setName(share.name); setCopyError(""); setCopyOpen(true);
   }}>Save a copy</Button> : undefined}>
     <Stack spacing={1.5}>
@@ -80,7 +84,15 @@ export function SharedScanResults({ share }: { share: SharedScanView }) {
           <ul>{group.rules.map((rule, ruleIndex) => <li key={ruleIndex}>{ruleSummary(rule)}</li>)}</ul>
         </div>)}
       </details> : <Typography variant="body2" color="text.secondary">These tickers matched the shared scan. The creator keeps the filters private.</Typography>}
-      <CustomScanResults definition={definition} result={results.values.shared} error={results.error}
+      <Stack direction="row" sx={{alignItems:"center",gap:1,flexWrap:"wrap"}}>
+        <label>View <select value={view} onChange={e=>setView(e.target.value as typeof view)}>
+          <option value="table">Table</option><option value="two-rows">Two rows</option>
+          <option value="cards">Cards</option><option value="chart">Chart</option>
+        </select></label>
+        <ScanChartTimeframe/>
+        {view==="cards" && <CustomCardChartControl value={cardChart} onChange={setCardChart}/>}
+      </Stack>
+      <CustomScanResults mode={view} cardChart={cardChart} definition={definition} result={results.values.shared} error={results.error}
         page={displayedPage} onPage={results.showPrevious ? undefined : setPage}
         onChart={target => setChart(target.symbol)} />
     </Stack>
@@ -106,5 +118,5 @@ export function SharedScanResults({ share }: { share: SharedScanView }) {
         <Button variant="contained" disabled={pending || !name.trim()} onClick={() => void copyScan()}>Save scan</Button>
       </DialogActions>
     </Dialog>
-  </DashboardPanel>;
+  </DashboardPanel></ScanChartScope>;
 }

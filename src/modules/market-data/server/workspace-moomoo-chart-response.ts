@@ -2,10 +2,12 @@ import "server-only";
 
 import { chartSymbol } from "@/src/modules/scanner/alpaca/candles";
 import { readAlpacaTradeCorrectionEvidence } from "@/src/modules/scanner/alpaca/client";
+import { miniChartHistory, miniChartWindow } from "@/src/modules/scanner/alpaca/mini-chart-history";
 import { chartCatchUpWindow, chartHistoryPage, chartHistoryWindow } from "@/src/modules/scanner/alpaca/chart-history";
 import { AlpacaVwapHistory } from "@/src/modules/scanner/alpaca/chart-vwap-history";
 import { parseVwapSeedRequest, validVwapSeed } from "@/src/modules/scanner/alpaca/chart-vwap-seed";
 import { easternClock } from "@/src/modules/scanner/live/sessions";
+import { marketDay } from "@/src/modules/scanner/live/server/runtime";
 import { browserChartEvent } from "./browser-chart-events";
 import { browserChartCalendar, browserChartHistory } from "./browser-chart-history";
 import { browserVwapSeed } from "./browser-vwap-seed";
@@ -142,6 +144,7 @@ export async function workspaceMoomooChartResponse(request: Request, resource: s
   }
 
   let input: ChartQuery | undefined, window: ReturnType<typeof chartHistoryWindow> | undefined;
+  let miniWindow: ReturnType<typeof miniChartWindow> | undefined;
   let seed: ReturnType<typeof parseVwapSeedRequest> | undefined, year: number | undefined;
   const before = query.get("before"), from = query.get("catchUpFrom"), recent = query.get("recent"), paged = query.get("history");
   try {
@@ -152,10 +155,14 @@ export async function workspaceMoomooChartResponse(request: Request, resource: s
     } else if (resource === "vwap-seed") seed = parseVwapSeedRequest(query);
     else {
       input = parseChartQuery(query);
+      if (query.has("miniFrame")) {
+        if (resource !== "bars") throw Error("invalid_chart_request");
+        miniWindow = miniChartWindow(query, Date.now(), true);
+      }
       if (resource === "bars") {
         if (paged !== "1" || recent !== null && recent !== "1" ||
-          from !== null && (input.daily || before !== null || recent !== null)) throw Error("invalid_history_range");
-        window = from === null ? chartHistoryWindow(before, input.daily, Date.now(), recent === "1") : chartCatchUpWindow(from);
+          from !== null && (input.daily && !miniWindow || before !== null || recent !== null)) throw Error("invalid_history_range");
+        window = miniWindow ?? (from === null ? chartHistoryWindow(before, input.daily, Date.now(), recent === "1") : chartCatchUpWindow(from));
       }
     }
   } catch {
@@ -200,9 +207,19 @@ export async function workspaceMoomooChartResponse(request: Request, resource: s
       const { symbol, daily, adjustment } = input;
       const value = await readHistory({ symbol, timeframe: daily ? "1Day" : "1Min", ...window, adjustment });
       if (value.basisDate !== basisDate || value.adjustment !== adjustment || (!value.complete && !value.bars.length && !value.corrections?.pending.length)) throw Error("chart_history_unavailable");
-      const page = chartHistoryPage(value.bars, window, daily);
-      const calendar = daily ? { calendars: await history.forHistory(page.bars) } : { calendar: await history.forBars(page.bars) };
-      result = browserChartHistory({ ...value, ...page, ...calendar, adjustment, ...(from !== null ? { catchUpFrom: window.start } : {}) });
+      if (miniWindow) {
+        const day = marketDay(basisDate);
+        result = {
+          ...miniChartHistory(value.bars, miniWindow, basisDate, value.complete, value.corrections),
+          // Allow a final refresh after the last fully closed session minute.
+          refreshUntilMinute: day.verified && day.open ? Number(day.extendedCloseEastern.slice(0,2)) * 60 + 1 : 0,
+        };
+      }
+      else {
+        const page = chartHistoryPage(value.bars, window, daily);
+        const calendar = daily ? { calendars: await history.forHistory(page.bars) } : { calendar: await history.forBars(page.bars) };
+        result = browserChartHistory({ ...value, ...page, ...calendar, adjustment, ...(from !== null ? { catchUpFrom: window.start } : {}) });
+      }
     } else if (input && resource === "splits") {
       const { symbol } = input;
       const actions = await history.corporateActions(symbol);

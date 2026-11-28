@@ -26,17 +26,26 @@ import MyLocationOutlined from "@mui/icons-material/MyLocationOutlined";
 import LocationSearchingOutlined from "@mui/icons-material/LocationSearchingOutlined";
 import RepeatOutlined from "@mui/icons-material/RepeatOutlined";
 import ChevronRight from "@mui/icons-material/ChevronRight";
+import StarOutlineRounded from "@mui/icons-material/StarOutlineRounded";
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import { Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Divider, FormControlLabel, IconButton, ListItemIcon, Menu, MenuItem, TextField, Tooltip } from "@mui/material";
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { anchorCounts, applyDrawingChanges, drawingStoragePrefix, positionDefaultColor, drawingsNeedSaving, drawingTools, drawingStamps, isDrawingStamp, isPatternTool, fibonacciStyleControls, fibonacciStyleValue, isFibonacciCurve, isFibonacciDrawing, isFibonacciProjection, validFibonacciBase, validFibonacciChannelWidth, validFibonacciCurveBase, validFibonacciWedge, gannFixedCorner, gannStyleControls, gannStyleValue, isGann, validGannAnchors, isAnnotation, isFreehand, isPolyline, isPosition, isPitchfork, isTextDrawing, positionLevels, validPositionAnchor, MAX_PATH_POINTS, MAX_STROKE_POINTS,
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { anchorCounts, applyDrawingChanges, drawingStoragePrefix, positionDefaultColor, drawingsNeedSaving, drawingTools, drawingStamps, isDrawingStamp, isPatternTool, fibonacciStyleControls, fibonacciStyleValue, isFibonacciCurve, isFibonacciDrawing, isFibonacciProjection, validFibonacciBase, validFibonacciChannelWidth, validFibonacciCurveBase, validFibonacciWedge, gannFixedCorner, gannStyleControls, gannStyleValue, isGann, validGannAnchors, isAnnotation, isFreehand, isPolyline, isPosition, isPitchfork, isTextDrawing, positionLevels, positionSize, drawingDecimal, drawingVisibleOn, validPositionAnchor, MAX_PATH_POINTS, MAX_STROKE_POINTS,
   persistDrawings, readDrawings, saveDrawings, serverDrawings, subscribeDrawings, viewportPosition,
   type Anchor, type ChartDrawings, type Drawing, type FibonacciStyle, type GannStyle, type Point, type Tool } from "./chart-drawings";
 
+import { CHART_TIMEFRAMES, type ChartTimeframe } from "@/src/modules/scanner/alpaca/candles";
 import { drawingGroups } from "./chart-drawing-groups";
 import { DrawingToolIcon } from "./chart-drawing-icons";
 
-const trendlineDragThreshold = 4;
+const drawingDragThreshold = 4;
+const dragPlacementTools = new Set<Tool>(["trendline","ray","extendedLine","trendAngle","infoLine","arrow","rectangle","priceRange","dateRange","datePriceRange"]);
+const exactPriceTools = new Set<Tool>(["trendline","ray","extendedLine","trendAngle","infoLine","arrow","horizontal","horizontalRay",
+  "crossline","rectangle","parallel","flat","disjoint","priceRange","datePriceRange","longPosition","shortPosition"]);
+const currency = new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"});
+const formatInputPrice = new Intl.NumberFormat("en-US",{useGrouping:false,maximumFractionDigits:10});
+const priceFieldStyle = {width:104,"& .MuiInputLabel-root":{fontSize:14},"& .MuiInputBase-input":{fontSize:13,py:1}};
+const pinToolLabel = (tool: string) => tool==="measure"?"Measure":drawingTools[tool as Tool];
 
 const groupIcons = {
   "Trend lines and channels": TimelineOutlined,
@@ -66,13 +75,14 @@ function DrawingRailButton({ label, compact, onClick, children, disabled, expand
   return <Tooltip title={label} placement="right">{disabled?<span>{button}</span>:button}</Tooltip>;
 }
 
-function isTrendlineDrag(origin: Point, end: Point) {
-  return Math.hypot(end.x - origin.x, end.y - origin.y) >= trendlineDragThreshold;
+function isPlacementDrag(origin: Point, end: Point) {
+  return Math.hypot(end.x - origin.x, end.y - origin.y) >= drawingDragThreshold;
 }
 import { patternLabels } from "./chart-drawing-patterns";
 import { defaultRegression, regressionSources, validDeviation, type RegressionSettings } from "./chart-drawing-regression";
 
-export function useDrawingControls(engine:ChartDrawings|null, owner:string|undefined, ticker:string, compact:boolean,alwaysShowToolbar:boolean,autosave:boolean){
+export function useDrawingControls(engine:ChartDrawings|null, owner:string|undefined, ticker:string, timeframe:ChartTimeframe, compact:boolean,
+  alwaysShowToolbar:boolean, autosave:boolean, pinnedTools:readonly string[]|undefined, savePinnedTools:(pins:string[])=>void){
   const key=`${drawingStoragePrefix}${owner??"local"}:${ticker.toUpperCase()}`;
   const drawings=useSyncExternalStore(subscribeDrawings,()=>readDrawings(key),serverDrawings);
   const drawingButton=useRef<HTMLButtonElement>(null);
@@ -80,7 +90,14 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
   const [group,setGroup]=useState<string>();
   const [viewOptions,setViewOptions]=useState<{key:string;hidden?:boolean;locked?:boolean;keepDrawing?:boolean;magnet?:"off"|"weak"|"strong"}>();
   const options=viewOptions?.key===key?viewOptions:undefined;
-  const visibleDrawings=options?.hidden?serverDrawings():drawings;
+  const visibleDrawings=useMemo(()=>options?.hidden?serverDrawings():drawings.filter(drawing=>drawingVisibleOn(drawing,timeframe)),
+    [drawings,options?.hidden,timeframe]);
+  const pins=pinnedTools?.filter(pin=>pin==="measure"||Object.hasOwn(drawingTools,pin))??[];
+  const [pinDraft,setPinDraft]=useState<string[]>();
+  const renderPinChoice=(tool:string)=><FormControlLabel key={tool} label={pinToolLabel(tool)}
+    sx={{m:0,"& .MuiFormControlLabel-label":{fontSize:13}}}
+    control={<Checkbox size="small" checked={pinDraft?.includes(tool)??false}
+      onChange={event=>setPinDraft((previous=[])=>event.target.checked?[...previous,tool]:previous.filter(pin=>pin!==tool))}/>}/>;
   const [confirmRemove,setConfirmRemove]=useState<string>();
   const dialogId=useId();
 
@@ -89,13 +106,15 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
   const leftToolbarShown=hasLocalToolbar?localToolbar.shown:alwaysShowToolbar;
   if(localToolbar&&!hasLocalToolbar)setLocalToolbar(undefined);
   const [session,setSession]=useState<{key:string;tool:Tool|"select";anchors?:Anchor[];selected?:string;draft?:Drawing;pattern?:Drawing;action?:"measure"|"zoom"|"erase"}|null>(null);
-  if(session&&session.key!==key)setSession(null);
-  const current=session?.key===key?session:null;
+  const sessionKey=`${key}:${timeframe}`;
+  if(session&&session.key!==sessionKey)setSession(null);
+  const current=session?.key===sessionKey?session:null;
   const draft=current?.draft;
-  const selection=current?.action?undefined:draft??drawings.find(d=>d.id===current?.selected);
+  const selection=current?.action?undefined:draft??visibleDrawings.find(d=>d.id===current?.selected);
+  if(current?.selected&&!selection)setSession(null);
   const drag=useRef<({drawing:Drawing;index?:number;next:Drawing;origin:Point;pointerId:number}&
     ({start:Anchor;space:"data"}|{start:Point;space:"viewport"}))|null>(null);
-  const trendlinePlacement=useRef<{anchor:Anchor;origin:Point;pointerId:number}|null>(null);
+  const placementGesture=useRef<{tool:Tool;anchor:Anchor;origin:Point;pointerId:number}|null>(null);
   const pendingFrame=useRef(0);
   const stroke=useRef<{drawing:Drawing;last:Point;pointerId:number;spacing:number}|null>(null);
   const [saveError,setSaveError]=useState("");
@@ -103,6 +122,20 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
   const [text,setText]=useState("");
   const [color,setColor]=useState("#38bdf8");
   const [drawingOptions,setDrawingOptions]=useState(false);
+  const [editedPrices,setEditedPrices]=useState<Record<number,string>>({});
+  const [visibleFrames,setVisibleFrames]=useState<readonly ChartTimeframe[]>(CHART_TIMEFRAMES);
+  const [riskBudget,setRiskBudget]=useState("");
+  const exactPrices=selection&&exactPriceTools.has(selection.tool);
+  const positionTool=selection&&isPosition(selection.tool)?selection.tool:null;
+  const editedAnchors=selection?.anchors.map((anchor,index)=>{
+    const value=editedPrices[index];
+    return value===undefined?anchor:{...anchor,price:drawingDecimal(value.trim())?.toNumber()??NaN};
+  });
+  const invalidPrice=editedAnchors?.some(anchor=>!Number.isFinite(anchor.price));
+  const invalidOrder=Boolean(positionTool&&editedAnchors?.every(anchor=>Number.isFinite(anchor.price))&&
+    !positionLevels(positionTool,editedAnchors[0].price,editedAnchors[1].price,editedAnchors[2].price));
+  const invalidBudget=Boolean(positionTool&&riskBudget.trim()&&!drawingDecimal(riskBudget.trim()));
+  const sizing=positionTool&&editedAnchors?positionSize(positionTool,editedAnchors,riskBudget.trim()):null;
   const [gannStyle,setGannStyle]=useState<GannStyle>();
   const [fibonacciStyle,setFibonacciStyle]=useState<FibonacciStyle>();
   const [source,setSource]=useState<RegressionSettings["source"]>("close");
@@ -112,6 +145,9 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
   const invalidLower=lower.trim()===""||!validDeviation(Number(lower));
   const setDrawingFields=(drawing:Drawing)=>{
     setDrawingOptions(false);
+    setEditedPrices({});
+    setVisibleFrames(drawing.visibleTimeframes??CHART_TIMEFRAMES);
+    setRiskBudget(drawing.riskBudget??"");
     setGannStyle(drawing.gann);
     setFibonacciStyle(drawing.fibonacci);
     if(drawing.tool!=="regressionTrend")return;
@@ -127,9 +163,9 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
     cancelAnimationFrame(pendingFrame.current);
     pendingFrame.current=0;
     drag.current=null;
-    trendlinePlacement.current=null;
+    placementGesture.current=null;
     stroke.current=null;
-  },[engine,key]);
+  },[engine,sessionKey]);
   const commit=(next:readonly Drawing[])=>{
     const before=readDrawings(key);
     const after=applyDrawingChanges(before,drawings,next);
@@ -147,7 +183,7 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
     const drawing:Drawing={id:crypto.randomUUID(),tool,anchors,color:isPosition(tool)?positionDefaultColor:"#38bdf8",text:tool==="text"?"Text":isDrawingStamp(tool)?drawingStamps[tool][0]:"",
       ...(closed?{closed:true}:{}),...(viewportAnchor?{viewportAnchor}:{})};
     if(current?.action==="measure"){
-      setSession({key,tool:"select",action:"measure",draft:drawing});
+      setSession({key:sessionKey,tool:"select",action:"measure",draft:drawing});
       return;
     }
     if(tool==="ghostFeed"&&engine)drawing.ghost=engine.getGhostSettings(anchors[0],anchors[1]);
@@ -159,11 +195,11 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
     setColor(drawing.color);
     setDrawingFields(drawing);
     if(isAnnotation(tool)&&isTextDrawing(tool)||tool==="table"){
-      setSession({key,tool:"select",draft:drawing});
+      setSession({key:sessionKey,tool:"select",draft:drawing});
       return;
     }
     commit([...drawings,drawing]);
-    setSession(options?.keepDrawing?{key,tool}:{key,tool:"select",selected:drawing.id});
+    setSession(options?.keepDrawing?{key:sessionKey,tool}:{key:sessionKey,tool:"select",selected:drawing.id});
   };
   const finishPolyline=(closed=false)=>{
     if(current&&isPolyline(current.tool)&&current.anchors&&current.anchors.length>=(closed?3:2)){
@@ -195,7 +231,7 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
     return Boolean(origin&&edge&&side&&validFibonacciWedge(origin,edge,side));
   };
   const place=(event:PointerEvent<HTMLDivElement>)=>{
-    if(!engine||!current||current.draft||event.button!==0||trendlinePlacement.current)return;
+    if(!engine||!current||current.draft||event.button!==0||placementGesture.current)return;
     const p=point(event),size=engine.size();
     if(p.x<0||p.y<0||p.x>=size.w||p.y>=size.h)return;
     if(current.tool==="anchoredNote"){
@@ -207,7 +243,7 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
       event.preventDefault();
       event.currentTarget.focus({preventScroll:true});
       const hit=engine.hit(p,selection?.id??"");
-      const drawing=drawings.find(d=>d.id===hit?.id);
+      const drawing=visibleDrawings.find(d=>d.id===hit?.id);
       if(current.action==="erase"){
         if(drawing)commit(drawings.filter(item=>item.id!==drawing.id));
         return;
@@ -243,8 +279,8 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
     if(!anchor)return;
     event.preventDefault();
     event.currentTarget.focus({preventScroll:true});
-    if(current.tool==="trendline"&&!first){
-      trendlinePlacement.current={anchor,origin:p,pointerId:event.pointerId};
+    if(dragPlacementTools.has(current.tool)&&!first){
+      placementGesture.current={tool:current.tool,anchor,origin:p,pointerId:event.pointerId};
       event.currentTarget.setPointerCapture(event.pointerId);
       return;
     }
@@ -261,7 +297,7 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
         const drawing={...current.pattern,anchors:[anchor]};
         commit([...drawings,drawing]);
         setColor(drawing.color);
-        setSession(options?.keepDrawing?{key,tool:"barsPattern"}:{key,tool:"select",selected:drawing.id});
+        setSession(options?.keepDrawing?{key:sessionKey,tool:"barsPattern"}:{key:sessionKey,tool:"select",selected:drawing.id});
       }else if(current.anchors?.length){
         const range=engine.capturePattern(current.anchors[0].time,anchor.time);
         if(range.error!==undefined){setPlacementError(range.error);return;}
@@ -292,7 +328,7 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
       return;
     }
     const placed=current.anchors??[];
-    if(current.tool==="trendline"&&first?.time===anchor.time&&first.price===anchor.price)return;
+    if(dragPlacementTools.has(current.tool)&&first?.time===anchor.time&&first.price===anchor.price)return;
     if(current.tool==="positionForecast"&&(anchor.price<=0||placed.length&&anchor.time<=placed[0].time)){
       setPlacementError(placed.length?"Place the target after the entry":"Place the entry above zero");
       return;
@@ -437,24 +473,24 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
       ?{...drawing,anchors}:drawing;
     if(paint)engine.update(visibleDrawings.map(d=>d.id===drawing.id?active.next:d),drawing.id);
   };
-  const trendlineEnd=(placement:NonNullable<typeof trendlinePlacement.current>,p:Point)=>{
-    if(!engine||!isTrendlineDrag(placement.origin,p))return;
+  const placementEnd=(placement:NonNullable<typeof placementGesture.current>,p:Point)=>{
+    if(!engine||!isPlacementDrag(placement.origin,p))return;
     const {w,h}=engine.size();
     if(p.x<0||p.y<0||p.x>=w||p.y>=h)return;
-    const anchor=engine.anchor(engine.snapDrawingPoint(p,options?.magnet??"off"));
-    if(anchor&&(anchor.time!==placement.anchor.time||anchor.price!==placement.anchor.price))return anchor;
+    const anchor=engine.anchor(current?.action?p:engine.snapDrawingPoint(p,options?.magnet??"off"));
+    if(anchor&&(anchor.time!==placement.anchor.time||current?.action!=="zoom"&&anchor.price!==placement.anchor.price))return anchor;
   };
   const move=(event:PointerEvent<HTMLDivElement>)=>{
     const p=point(event), preserveRatio=event.shiftKey;
-    const placement=trendlinePlacement.current;
+    const placement=placementGesture.current;
     if(placement){
       if(placement.pointerId!==event.pointerId)return;
       cancelAnimationFrame(pendingFrame.current);
       pendingFrame.current=requestAnimationFrame(()=>{
         pendingFrame.current=0;
-        const end=trendlineEnd(placement,p);
+        const end=placementEnd(placement,p);
         if(!end){engine?.update(visibleDrawings,"");return;}
-        const preview:Drawing={id:"draft",tool:"trendline",anchors:[placement.anchor,end],color:"#38bdf8",text:""};
+        const preview:Drawing={id:"draft",tool:placement.tool,anchors:[placement.anchor,end],color:"#38bdf8",text:""};
         engine?.update([...visibleDrawings,preview],preview.id);
       });
       return;
@@ -498,21 +534,21 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
   const finish=(commitDrag:boolean,event?:PointerEvent<HTMLDivElement>)=>{
     const freehand=stroke.current;
     const active=drag.current;
-    const placement=trendlinePlacement.current;
+    const placement=placementGesture.current;
     if(event&&(freehand&&event.pointerId!==freehand.pointerId||active&&event.pointerId!==active.pointerId||placement&&event.pointerId!==placement.pointerId))return;
     cancelAnimationFrame(pendingFrame.current);
     pendingFrame.current=0;
     if(placement){
-      trendlinePlacement.current=null;
+      placementGesture.current=null;
       if(commitDrag&&event){
         const p=point(event);
-        const end=trendlineEnd(placement,p);
+        const end=placementEnd(placement,p);
         if(end){
-          addDrawing("trendline",[placement.anchor,end]);
+          addDrawing(placement.tool,[placement.anchor,end]);
           return;
         }
-        if(!isTrendlineDrag(placement.origin,p)){
-          setSession({key,tool:"trendline",anchors:[placement.anchor]});
+        if(!isPlacementDrag(placement.origin,p)){
+          setSession({key:sessionKey,tool:placement.tool,anchors:[placement.anchor]});
         }
       }
       engine?.update(visibleDrawings,"");
@@ -525,7 +561,7 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
         const drawing=freehand.drawing;
         commit([...drawings,drawing]);
         setColor(drawing.color);
-        setSession(options?.keepDrawing?{key,tool:drawing.tool}:{key,tool:"select",selected:drawing.id});
+        setSession(options?.keepDrawing?{key:sessionKey,tool:drawing.tool}:{key:sessionKey,tool:"select",selected:drawing.id});
       }else engine?.update(visibleDrawings,selection?.id??"");
       return;
     }
@@ -534,13 +570,23 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
       if(active.next!==active.drawing||p.x!==active.origin.x||p.y!==active.origin.y)applyDrag(p,event.shiftKey,false);
     }
     drag.current=null;
-    if(commitDrag&&active&&active.next!==active.drawing)update(active.next);
+    if(commitDrag&&active&&active.next!==active.drawing){
+      setEditedPrices(previous=>Object.fromEntries(Object.entries(previous).filter(([index])=>
+        active.drawing.anchors[Number(index)]?.price===active.next.anchors[Number(index)]?.price)));
+      update(active.next);
+    }
     else if(!draft)engine?.update(visibleDrawings,selection?.id??"");
   };
   const done=()=>{finish(false);setPlacementError("");setSession(null);};
   const saveSelection=()=>{
     if(!selection)return;
-    const drawing={...selection,text:isTextDrawing(selection.tool)||isDrawingStamp(selection.tool)?text.trim()||(selection.tool==="text"?"Text":""):selection.text,color};
+    if(invalidOrder||invalidBudget||invalidPrice)return;
+    const drawing={...selection,anchors:editedAnchors??selection.anchors,
+      text:isTextDrawing(selection.tool)||isDrawingStamp(selection.tool)?text.trim()||(selection.tool==="text"?"Text":""):selection.text,color};
+    if(visibleFrames.length!==CHART_TIMEFRAMES.length)drawing.visibleTimeframes=[...visibleFrames];
+    else delete drawing.visibleTimeframes;
+    if(positionTool&&riskBudget.trim())drawing.riskBudget=drawingDecimal(riskBudget.trim())!.toFixed();
+    else delete drawing.riskBudget;
     if(selection.tool==="regressionTrend"){
       if(invalidUpper||invalidLower)return;
       drawing.regression={source,upper:Number(upper),lower:Number(lower)};
@@ -549,7 +595,7 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
     if(isFibonacciDrawing(selection.tool)&&fibonacciStyle)drawing.fibonacci=fibonacciStyle;
     if(draft)commit([...drawings,drawing]);
     else if(JSON.stringify(selection)!==JSON.stringify(drawing))update(drawing);
-    if(draft&&options?.keepDrawing)setSession({key,tool:drawing.tool});
+    if(draft&&options?.keepDrawing)setSession({key:sessionKey,tool:drawing.tool});
     else done();
   };
   const toggleLeftToolbar=()=>{
@@ -566,12 +612,12 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
     finish(false);
     setPlacementError("");
     if(options?.hidden&&!action)setViewOptions({...options,hidden:false,key});
-    setSession({key,tool,action});
+    setSession({key:sessionKey,tool,action});
     setMenu(null);
   };
   const shownGroup=drawingGroups.find(([name])=>name===group);
   const magnet=options?.magnet??"off";
-  const canSelect=Boolean(drawings.length&&!options?.locked&&!options?.hidden);
+  const canSelect=Boolean(visibleDrawings.length&&!options?.locked);
   const canUndo=undo.some(entry=>entry.key===key)&&!options?.locked;
   const openDrawingMenu=(anchor:HTMLElement,side:boolean,section?:string)=>{
     setGroup(section);
@@ -684,6 +730,22 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
         </MenuItem>,
       ]}
     </Menu>
+    <Dialog open={pinDraft!==undefined} onClose={()=>setPinDraft(undefined)} aria-labelledby={`pin-drawings-${dialogId}`}>
+      <DialogTitle id={`pin-drawings-${dialogId}`}>Pin drawing tools</DialogTitle>
+      {pinDraft&&<DialogContent dividers sx={{width:360,maxWidth:"100%"}}>
+        {renderPinChoice("measure")}
+        {drawingGroups.map(([name,tools])=><Box key={name} component="fieldset" sx={{border:0,m:0,mt:1,p:0,minWidth:0}}>
+          <Box component="legend" sx={{fontSize:12,fontWeight:700}}>{name}</Box>
+          <Box sx={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))"}}>
+            {tools.map(renderPinChoice)}
+          </Box>
+        </Box>)}
+      </DialogContent>}
+      <DialogActions>
+        <Button onClick={()=>setPinDraft(undefined)}>Cancel</Button>
+        <Button onClick={()=>{if(pinDraft)savePinnedTools(pinDraft);setPinDraft(undefined);}}>Save pins</Button>
+      </DialogActions>
+    </Dialog>
     <Dialog open={confirmRemove===key} onClose={()=>setConfirmRemove(undefined)} aria-labelledby={`confirm-drawings-${dialogId}`}>
       <DialogTitle id={`confirm-drawings-${dialogId}`}>Remove all drawings for {ticker}?</DialogTitle>
       <DialogContent>This removes {drawings.length} {drawings.length===1?"drawing":"drawings"} for this ticker.</DialogContent>
@@ -702,6 +764,14 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
         active={current?.tool==="select"&&!current.action} onClick={()=>beginTool("select")}>
         <NearMeOutlined fontSize="small"/>
       </DrawingRailButton>
+      <DrawingRailButton label="Pin drawing tools" compact={compact} onClick={()=>setPinDraft([...pins])}>
+        <StarOutlineRounded fontSize="small"/>
+      </DrawingRailButton>
+      {pins.map(pin=><DrawingRailButton key={pin} label={`Pinned ${pinToolLabel(pin)}`} compact={compact}
+        disabled={!engine} active={pin==="measure"?current?.action==="measure":current?.tool===pin&&!current.action}
+        onClick={()=>pin==="measure"?beginTool("datePriceRange","measure"):beginTool(pin as Tool)}>
+        {pin==="measure"?<StraightenOutlined fontSize="small"/>:<DrawingToolIcon tool={pin as Tool}/>}
+      </DrawingRailButton>)}
       <Divider/>
       {drawingGroups.map(([name,tools])=>{
         const GroupIcon=groupIcons[name];
@@ -715,8 +785,8 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
     </Box>
     <Divider/>
     {!compact&&<>
-      <DrawingRailButton label="Measure" compact={compact} disabled={!engine} active={current?.action==="measure"}
-        onClick={()=>beginTool("datePriceRange","measure")}><StraightenOutlined fontSize="small"/></DrawingRailButton>
+      {!pins.includes("measure")&&<DrawingRailButton label="Measure" compact={compact} disabled={!engine} active={current?.action==="measure"}
+        onClick={()=>beginTool("datePriceRange","measure")}><StraightenOutlined fontSize="small"/></DrawingRailButton>}
       <DrawingRailButton label="Undo drawing change" compact={compact} disabled={!canUndo}
         onClick={undoLastDrawing}><UndoOutlined fontSize="small"/></DrawingRailButton>
     </>}
@@ -747,7 +817,7 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
       }}
       onDoubleClick={()=>finishPolyline()} onPointerDown={place} onPointerMove={move}
       onPointerUp={event=>{if(!isPolyline(current.tool))finish(true,event);}} onPointerCancel={event=>finish(false,event)}
-      onLostPointerCapture={event=>{if(stroke.current||drag.current||trendlinePlacement.current)finish(false,event);}}
+      onLostPointerCapture={event=>{if(stroke.current||drag.current||placementGesture.current)finish(false,event);}}
       sx={{position:"absolute",inset:0,pointerEvents:"auto",touchAction:"none",cursor:current.action==="erase"?"crosshair":current.tool==="select"?"default":"crosshair"}}/>
     <Box sx={{position:"absolute",top:4,left:4,right:4,display:"flex",alignItems:"center",flexWrap:"wrap",gap:.5,
       width:"fit-content",maxWidth:"100%",bgcolor:"background.paper",border:1,borderColor:"divider",p:.25,pointerEvents:"auto"}}>
@@ -760,18 +830,18 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
           onChange={event=>setText(event.target.value)} autoFocus={Boolean(draft)} multiline={isAnnotation(selection.tool)||selection.tool==="table"} maxRows={3}
           slotProps={{htmlInput:{maxLength:selection.tool==="table"?400:200}}} sx={{width:selection.tool==="table"?220:isAnnotation(selection.tool)?165:115,maxWidth:"100%"}}/>}
         <input type="color" aria-label="Drawing color" value={color} onChange={event=>setColor(event.target.value)}/>
-        {(selection.tool==="regressionTrend"||isGann(selection.tool)||isFibonacciDrawing(selection.tool))&&<IconButton size="small"
+        <IconButton size="small"
           aria-label={selection.tool==="regressionTrend"?"Regression settings":`${drawingTools[selection.tool]} settings`}
           title={selection.tool==="regressionTrend"?"Regression settings":`${drawingTools[selection.tool]} settings`}
           aria-expanded={drawingOptions} onClick={()=>setDrawingOptions(open=>!open)}>
           <SettingsOutlined fontSize="small"/>
-        </IconButton>}
+        </IconButton>
         <Button size="small" disabled={Boolean(draft)&&draft?.tool!=="priceNote"&&!text.trim()||
-          selection.tool==="regressionTrend"&&(invalidUpper||invalidLower)} onClick={saveSelection}>{autosave?"Save":"Apply"}</Button>
+          selection.tool==="regressionTrend"&&(invalidUpper||invalidLower)||invalidOrder||invalidBudget||invalidPrice} onClick={saveSelection}>{autosave?"Save":"Apply"}</Button>
         {!draft&&!options?.locked&&<Button size="small" color="error" onClick={()=>{commit(drawings.filter(d=>d.id!==selection.id));done();}}>Delete</Button>}
       </>}
       {!selection&&current.tool!=="select"&&<Box role="status" sx={{fontSize:11,px:.5}}>
-        {placementError||(current.action==="measure"||current.action==="zoom"?current.anchors?.length?"Place the end":"Place the start":
+        {placementError||(current.action==="measure"||current.action==="zoom"?current.anchors?.length?"Place the end":"Drag or place the start":
           current.pattern?"Place the copied bars":placementHint(current.tool,current.anchors?.length??0))}
       </Box>}
       {isPolyline(current.tool)&&(current.anchors?.length??0)>=2&&<Button size="small"
@@ -779,6 +849,42 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
       {current.tool==="polyline"&&(current.anchors?.length??0)>=3&&<Button size="small"
         onClick={()=>finishPolyline(true)}>Close shape</Button>}
       <Button size="small" onClick={done}>{current.action==="measure"&&draft||!draft&&(selection||current.tool==="select")?"Done":"Cancel"}</Button>
+      {selection&&drawingOptions&&<Box sx={{display:"flex",flexDirection:"column",gap:.75,flexBasis:"100%",maxWidth:370,px:.75,py:.5}}>
+        {exactPrices&&<Box sx={{display:"flex",flexWrap:"wrap",gap:.75}}>
+          {selection.anchors.map((anchor,index)=>{
+            const label=positionTool?["Entry price","Target price","Stop price"][index]
+              :selection.anchors.length===1?"Price":`Point ${index+1} price`;
+            return <TextField key={label} size="small" label={label}
+              value={editedPrices[index]??formatInputPrice.format(anchor.price)}
+              error={Boolean(editedAnchors&&!Number.isFinite(editedAnchors[index].price))}
+              onChange={event=>setEditedPrices(previous=>({...previous,[index]:event.target.value}))}
+              slotProps={{inputLabel:{shrink:true},htmlInput:{inputMode:"decimal",maxLength:28}}} sx={priceFieldStyle}/>;
+          })}
+          {positionTool&&<TextField size="small" label="Risk budget ($)" value={riskBudget} error={invalidBudget}
+            onChange={event=>setRiskBudget(event.target.value)}
+            slotProps={{inputLabel:{shrink:true},htmlInput:{inputMode:"decimal",maxLength:28}}} sx={{...priceFieldStyle,width:114}}/>}
+        </Box>}
+        {positionTool&&<Box sx={{fontSize:11,color:"text.secondary"}}>
+          {invalidOrder?<Box role="status">{positionTool==="longPosition"?"Target must be above entry and stop below it.":"Target must be below entry and stop above it."}</Box>
+            :sizing?<Box role="status" aria-label="Position estimate">
+              <Box>{sizing.shares.toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g,",")} shares · {currency.format(sizing.risk.toNumber())} at stop · {currency.format(sizing.reward.toNumber())} at target</Box>
+              <Box>Estimate before fees and slippage.</Box>
+            </Box>:<Box>Enter a risk budget to estimate shares, risk, and target profit.</Box>}
+        </Box>}
+        <Box component="fieldset" sx={{border:0,p:0,m:0,minWidth:0}}>
+          <Box component="legend" sx={{fontSize:11,fontWeight:700}}>Visible on</Box>
+          <FormControlLabel label="All timeframes" sx={{m:0,"& .MuiFormControlLabel-label":{fontSize:12}}}
+            control={<Checkbox size="small" sx={{p:.5}} checked={visibleFrames.length===CHART_TIMEFRAMES.length}
+              onChange={event=>setVisibleFrames(event.target.checked?CHART_TIMEFRAMES:[timeframe])}/>}/>
+          {visibleFrames.length!==CHART_TIMEFRAMES.length&&<Box sx={{display:"flex",flexWrap:"wrap",columnGap:.5}}>
+            {CHART_TIMEFRAMES.map(frame=><FormControlLabel key={frame} label={frame}
+              sx={{m:0,"& .MuiFormControlLabel-label":{fontSize:11}}}
+              control={<Checkbox size="small" sx={{p:.5}} checked={visibleFrames.includes(frame)}
+                disabled={visibleFrames.length===1&&visibleFrames.includes(frame)}
+                onChange={event=>setVisibleFrames(previous=>CHART_TIMEFRAMES.filter(item=>item===frame?event.target.checked:previous.includes(item)))}/>}/>)}
+          </Box>}
+        </Box>
+      </Box>}
       {selection?.tool==="regressionTrend"&&drawingOptions&&<Box sx={{display:"flex",flexWrap:"wrap",flexBasis:"100%",gap:1,px:.5,pt:.75}}>
         <TextField select size="small" label="Source" value={source}
           onChange={event=>setSource(event.target.value as RegressionSettings["source"])} sx={{width:91}}>
@@ -811,7 +917,7 @@ export function useDrawingControls(engine:ChartDrawings|null, owner:string|undef
 
 
 function placementHint(tool: Tool,count:number){
-  if(tool==="trendline"&&count===0)return "Drag to draw or place the start";
+  if(dragPlacementTools.has(tool)&&count===0)return "Drag to draw or place the start";
   if(isFreehand(tool))return "Drag to draw";
   if(tool==="path")return count?"Place another point or finish the path":"Place the starting point";
   if(tool==="polyline")return count?"Place another point or finish the polyline":"Place the starting point";

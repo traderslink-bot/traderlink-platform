@@ -29,20 +29,16 @@ export type CompanyRecordReadOptions = {
   view?: "detail";
 };
 
-/** Reads the durable snapshot directly so source recovery is visible without a Next cache TTL. */
-export async function readCompanyRecords<T>(symbols: readonly string[], options: CompanyRecordReadOptions = {}) {
+async function readStoredCompanyData<T>(resource: "snapshots" | "profile-history", query: URLSearchParams) {
   const base = process.env.TRADERLINK_COMPANY_DATA_GATEWAY_URL;
   const token = process.env.TRADERLINK_COMPANY_DATA_GATEWAY_TOKEN;
-  if (!base || !token || !symbols.length) return null;
+  if (!base || !token) return null;
   try {
     const url = new URL(base);
     const local = process.env.NODE_ENV !== "production" && url.protocol === "http:" && url.hostname === "127.0.0.1";
     if (url.username || url.password || url.search || url.hash || (url.protocol !== "https:" && !local)) return null;
-    url.pathname = url.pathname.replace(/\/company-data\/?$/, "").replace(/\/$/, "") + "/traderslink/v1/company/snapshots";
-    for (const symbol of symbols) url.searchParams.append("symbol", symbol);
-    if (options.asOf !== undefined) url.searchParams.set("asOf", String(options.asOf));
-    if (options.revision !== undefined) url.searchParams.set("revision", String(options.revision));
-    if (options.view) url.searchParams.set("view", options.view);
+    url.pathname = url.pathname.replace(/\/company-data\/?$/, "").replace(/\/$/, "") + "/traderslink/v1/company/" + resource;
+    url.search = query.toString();
     const response = await fetch(url, {
       headers: { Authorization: `Bearer ${token}` }, redirect: "error", cache: "no-store",
       signal: AbortSignal.timeout(10_000),
@@ -50,4 +46,36 @@ export async function readCompanyRecords<T>(symbols: readonly string[], options:
     if (!response.ok) return null;
     return await response.json() as T;
   } catch { return null; }
+}
+
+/** Reads the durable snapshot directly so source recovery is visible without a Next cache TTL. */
+export async function readCompanyRecords<T>(symbols: readonly string[], options: CompanyRecordReadOptions = {}) {
+  if (!symbols.length) return null;
+  const query = new URLSearchParams();
+  for (const symbol of symbols) query.append("symbol", symbol);
+  if (options.asOf !== undefined) query.set("asOf", String(options.asOf));
+  if (options.revision !== undefined) query.set("revision", String(options.revision));
+  if (options.view) query.set("view", options.view);
+  return readStoredCompanyData<T>("snapshots", query);
+}
+
+export type CompanyProfileObservation = {
+  symbol: string;
+  listing: { key: string; exchange: string | null; ipoDate: string | null; companyName: string | null; cik: string | null; companyRecordIdentity: number | null };
+  source: "finnhub/profile2";
+  providerEffectiveAt: number | null;
+  observedAt: number;
+  revision: number;
+  capture: "provider" | "stored-profile";
+  acquisition: "on-demand" | "scheduled";
+  marketCap: { value: number | null; unit: "currency"; currency: string | null };
+  sharesOutstanding: { value: number | null; unit: "shares" };
+  tradableFloat: { value: number | null; unit: "shares" };
+};
+
+export function readCompanyProfileHistory(symbol: string, options: { asOf: number; revision?: number; limit?: number }) {
+  const query = new URLSearchParams({ symbol, asOf: String(options.asOf) });
+  if (options.revision !== undefined) query.set("revision", String(options.revision));
+  if (options.limit !== undefined) query.set("limit", String(options.limit));
+  return readStoredCompanyData<{ symbol: string; revision: number; current: CompanyProfileObservation | null; observations: CompanyProfileObservation[] }>("profile-history", query);
 }

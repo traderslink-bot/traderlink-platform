@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { companyProfileObservation, unavailableCompanyProfile } from "./company-profile-observation.mjs";
 
 const symbolFormat = /^[A-Z][A-Z0-9.-]{0,15}$/;
 const cikFormat = /^\d{10}$/;
@@ -41,6 +42,13 @@ export function openCompanyRecordStore(path) {
       ON company_jobs(due_at, priority) WHERE completed_at IS NULL;
     CREATE INDEX IF NOT EXISTS company_jobs_lane_due
       ON company_jobs((priority >= 0), due_at, priority) WHERE completed_at IS NULL;
+    CREATE TABLE IF NOT EXISTS company_profile_observations (
+      revision INTEGER PRIMARY KEY REFERENCES company_revisions (revision),
+      symbol TEXT NOT NULL, observed_at INTEGER NOT NULL, payload TEXT NOT NULL,
+      UNIQUE(symbol, observed_at, payload)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS company_profile_observations_point_in_time
+      ON company_profile_observations(symbol, observed_at, revision);
     CREATE TABLE IF NOT EXISTS company_source_versions (
       subject TEXT NOT NULL, source TEXT NOT NULL, revision INTEGER NOT NULL,
       checked_at INTEGER NOT NULL, value_revision INTEGER, state TEXT NOT NULL,
@@ -139,6 +147,33 @@ export function openCompanyRecordStore(path) {
   `);
   const evidence = db.prepare("SELECT detail FROM company_source_versions WHERE subject = ? AND source = ? AND revision = ?");
   const addSource = db.prepare("INSERT INTO company_source_versions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  const matchingProfileObservation = db.prepare(
+    "SELECT 1 FROM company_profile_observations WHERE symbol = ? AND observed_at = ? AND payload = ?");
+  const addProfileObservation = db.prepare("INSERT INTO company_profile_observations VALUES (?, ?, ?, ?)");
+  const latestProfileObservation = db.prepare(`
+    SELECT payload FROM company_profile_observations WHERE symbol = ?
+    ORDER BY observed_at DESC, revision DESC LIMIT 1
+  `);
+  const firstProfileObservation = db.prepare(
+    "SELECT min(revision) AS revision FROM company_profile_observations WHERE symbol = ?");
+  const readProfileObservations = db.prepare(`
+    SELECT revision, observed_at, payload FROM company_profile_observations
+    WHERE symbol = $symbol AND observed_at <= $asOf AND revision <= $revision
+      AND ($identity IS NULL OR json_extract(payload, '$.listing.companyRecordIdentity') = $identity)
+    ORDER BY observed_at DESC, revision DESC LIMIT $limit
+  `);
+  const legacyProfiles = db.prepare(`
+    SELECT subject, revision, checked_at, state, payload FROM company_source_versions
+    WHERE subject >= $prefix AND subject < $ceiling AND source = 'profile'
+      AND ($identity IS NULL OR subject = $prefix || $identity)
+      AND state IN ('available', 'unavailable') AND value_revision = revision AND payload IS NOT NULL
+      AND checked_at <= $asOf AND revision <= $revision AND revision < $captureRevision
+    ORDER BY checked_at DESC, revision DESC LIMIT $limit
+  `);
+  const listingAtProfileRevision = db.prepare(`
+    SELECT identity, cik FROM company_listings
+    WHERE symbol = ? AND identity = ? AND revision <= ? ORDER BY revision DESC LIMIT 1
+  `);
   const workerState = db.prepare("SELECT value FROM company_worker_state WHERE key = ?");
   const saveWorkerState = db.prepare("INSERT INTO company_worker_state VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
 
@@ -194,7 +229,70 @@ export function openCompanyRecordStore(path) {
     });
   }
 
+  function readRevision(asOf, revision) {
+    const current = asOf === undefined ? latestRevision.get().revision : visibleRevision.get(asOf).revision;
+    return revision === undefined ? current : Math.min(revision, current);
+  }
+
+  function activeProfileListing(symbol) {
+    const listing = latestListing.get(symbol, Number.MAX_SAFE_INTEGER);
+    return listing?.active ? { identity: listing.identity, cik: listing.cik } : null;
+  }
+
+  function profileHistoryAt(symbol, pinned, cutoff, limit, identity = null) {
+    const fresh = readProfileObservations.all({ symbol, asOf: cutoff, revision: pinned, identity, limit });
+    const observations = fresh.map(row => ({
+      ...JSON.parse(row.payload), observedAt: row.observed_at, revision: row.revision, capture: "provider",
+    }));
+    if (observations.length < limit) {
+      const prefix = symbol + "/";
+      const captureRevision = firstProfileObservation.get(symbol)?.revision ?? Number.MAX_SAFE_INTEGER;
+      for (const row of legacyProfiles.all({ prefix, ceiling: symbol + "0", asOf: cutoff,
+        revision: pinned, captureRevision, identity, limit: limit - observations.length })) {
+        const listing = listingAtProfileRevision.get(symbol, Number(row.subject.slice(prefix.length)), row.revision);
+        const values = row.state === "unavailable"
+          ? unavailableCompanyProfile(symbol, listing, null)
+          : companyProfileObservation(symbol, JSON.parse(row.payload), listing);
+        if (values) observations.push({ ...values, acquisition: "scheduled", observedAt: row.checked_at, revision: row.revision, capture: "stored-profile" });
+      }
+    }
+    return observations;
+  }
+
   return {
+    activeProfileListing,
+    recordProfileObservation(symbol, payload, observedAt, acquisition = "on-demand", listing = activeProfileListing(symbol)) {
+      if (!symbolFormat.test(symbol) || !Number.isSafeInteger(observedAt) || observedAt < 0 ||
+          !["on-demand", "scheduled"].includes(acquisition)) throw new Error("Invalid company observation");
+      const unavailable = payload && typeof payload === "object" && !Array.isArray(payload) && Object.keys(payload).length === 0;
+      if (!unavailable && payload?.ticker !== symbol) return false;
+      return transaction(() => {
+        const previous = unavailable ? latestProfileObservation.get(symbol) : undefined;
+        const observation = unavailable
+          ? unavailableCompanyProfile(symbol, listing, previous ? JSON.parse(previous.payload) : null)
+          : companyProfileObservation(symbol, payload, listing);
+        if (!observation) return false;
+        const body = JSON.stringify({ ...observation, acquisition });
+        if (matchingProfileObservation.get(symbol, observedAt, body)) return false;
+        const revision = Number(addRevision.run(observedAt).lastInsertRowid);
+        addProfileObservation.run(revision, symbol, observedAt, body);
+        return true;
+      });
+    },
+    readProfileHistory(symbol, { asOf, revision, limit = 1 } = {}) {
+      if (!symbolFormat.test(symbol) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
+          [asOf, revision].some(value => value !== undefined && (!Number.isSafeInteger(value) || value < 0))) {
+        throw new Error("Invalid company observation read");
+      }
+      const pinned = readRevision(asOf, revision);
+      const cutoff = asOf ?? Number.MAX_SAFE_INTEGER;
+      const observations = profileHistoryAt(symbol, pinned, cutoff, limit);
+      const listing = latestListing.get(symbol, pinned);
+      const latest = observations[0] ?? null;
+      const current = latest && listing?.active && latest.listing.companyRecordIdentity !== listing.identity
+        ? profileHistoryAt(symbol, pinned, cutoff, 1, listing.identity)[0] ?? null : latest;
+      return { symbol, revision: pinned, current, observations };
+    },
     // Validate and accept one complete roster at a time. Same-issuer
     // re-admission can reuse retained facts. A resolved CIK change starts a new identity.
     reconcileRoster(sourceRevision, rows, now, publisherState = null) {
@@ -344,8 +442,7 @@ export function openCompanyRecordStore(path) {
       return getSource(subject, source, latestRevision.get().revision, includeDetail);
     },
     read(symbols, { asOf, revision, includeDetail = false } = {}) {
-      const current = asOf === undefined ? latestRevision.get().revision : visibleRevision.get(asOf).revision;
-      const pinned = revision === undefined ? current : Math.min(revision, current);
+      const pinned = readRevision(asOf, revision);
       return {
         revision: pinned,
         companies: symbols.map(symbol => {

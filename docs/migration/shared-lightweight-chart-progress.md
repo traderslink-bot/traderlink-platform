@@ -416,3 +416,21 @@ The [private provenance amendment](shared-chart-levels-provenance-amendment.md) 
 The ticker field and Company Details stay together on the left. The timeframe and other chart controls align to the right. Compact charts reserve 2 px of padding above the controls and keep their existing control heights. The sticky Workspace close button remains reachable when the toolbar scrolls.
 
 Isolated Chromium checked Market Charts single and four-panel layouts, Workspace desktop and phone, and Market Charts phone portrait and landscape. The chart toolbars measured 29–30 px. Ticker changes, Company Details and the timeframe menu passed. Scoped TypeScript passed.
+
+## November 27 — drawing shortcuts, measurement and trade planning
+
+Market Charts and the Trade Workspace chart share drawing pins saved with account chart preferences. The left toolbar stays closed by default and users open it from Drawings. Pins launch tools directly from the left rail.
+
+Measure and the date-based range drawings show the total volume of the displayed candle buckets, including both endpoints. Carried prices add zero volume. The labels sit above candles and show when volume cannot be verified. Simple two-point lines, rectangles and ranges support drag and release. Drawing settings let users type precise line and zone prices and select visible timeframes. Drawings and their settings use the existing per-ticker browser storage.
+
+Long and Short Position use an optional risk budget with the entered entry, stop and target to estimate whole shares, loss at the stop and profit at the target before fees and slippage. The estimate lives in the drawing settings as a pre-trade planning tool.
+
+Scoped TypeScript and ESLint passed. Four focused test files passed 55 checks. Isolated Chromium exercised the actual Market Charts and Trade Workspace chart components using 330 captured POM premarket minutes from November 27. Five desktop and emulated mobile layouts checked range captions, drawing persistence, both trendline handles, exact price edits, timeframe visibility, pin persistence and position sizing. The two desktop views independently displayed 7,402,031 shares across the same six 15m candles from the 8:00 through 9:15 a.m. Eastern bars. The top toolbar measured 30 px across all five layouts. Browser checks used mocked account endpoints and phone emulation. No deployment was made.
+
+## November 28 — Scanner result mini-charts
+
+The shared mini-chart shows up to 60 completed split-adjusted candles plus the forming candle when it is available, from 1m through Daily. It uses the Scanner dataset and preserves sparse trading gaps. Visible charts take priority in the four-request history queue. Up to two nearby charts preload history, while charts outside the viewport pause. Returning after time away keeps the previous candles visible with a stale timestamp until catch-up.
+
+Connected Moomoo Workspace keeps one native live ticker lease for the ordinary chart. A mini observes a same-page stream only when the symbol, native frame, connection generation and split-adjusted price basis match. Closing the last ordinary chart releases its stream. Other visible minis show the last historical candle timestamp and request bounded history about once per minute during the verified trading session. They use the same authenticated history route, and wait for Retry-After when the provider rate-limits the request.
+
+Scoped TypeScript and ESLint passed. Four focused test files passed 31 checks under the VPS QA guards. The provider tests used controlled requests and stream events. Scanner owns the combined browser replay and live market-session review.

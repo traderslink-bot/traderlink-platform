@@ -158,7 +158,7 @@ export function MarketChart({ symbol, sx, timeframe: controlledTimeframe, onTime
     }
   };
   const chartOptionsKey=useMemo(()=>JSON.stringify({
-    ...accountPreferences,alwaysShowDrawingToolbar:undefined,autosaveDrawings:undefined,savedIndicatorPresets:undefined,favoriteIndicators:undefined,
+    ...accountPreferences,alwaysShowDrawingToolbar:undefined,autosaveDrawings:undefined,savedIndicatorPresets:undefined,favoriteIndicators:undefined,pinnedDrawingTools:undefined,
     indicatorDisplay:undefined,indicatorDefinitionRevisions:undefined,indicatorOverlayLineWidth:undefined,indicators:chartIndicators.map(withoutOverlayWidthOverrides),
   }),[accountPreferences,chartIndicators]);
   const overlayAppearance=useRef({width:1 as IndicatorLineWidth,indicators:new Map<string,ChartIndicator>()});
@@ -185,9 +185,6 @@ export function MarketChart({ symbol, sx, timeframe: controlledTimeframe, onTime
   const priceAdjustment = evidence ? "split" : preferences.priceAdjustment ?? "split";
   const unadjusted = priceAdjustment === "raw";
   const [drawingEngine,setDrawingEngine]=useState<ChartDrawings|null>(null);
-  const {toolbar:drawingToolbar,leftToolbar:drawingLeftToolbar,overlay:drawingOverlay,saveError:drawingSaveError}=useDrawingControls(
-    unadjusted ? null : drawingEngine,ownerKey,ticker,compact,alwaysShowDrawingToolbar,accountPreferences.autosaveDrawings??true,
-  );
   const dark = preferences.theme === "dark" || preferences.theme === "auto" && theme.palette.mode === "dark";
   const [replaying, setReplaying] = useState(false);
   const replayActive = replaying && !movementKind && !evidence && !activeTradeContext && !journal.current?.open;
@@ -216,6 +213,10 @@ export function MarketChart({ symbol, sx, timeframe: controlledTimeframe, onTime
   const crosshairDetails = useRef<HTMLDivElement>(null);
   const [activeTimeframe,setActiveTimeframe]=useState<ChartTimeframe|null>(null);
   const timeframe=controlledTimeframe??activeTimeframe??preferences.timeframe;
+  const {toolbar:drawingToolbar,leftToolbar:drawingLeftToolbar,overlay:drawingOverlay,saveError:drawingSaveError}=useDrawingControls(
+    unadjusted ? null : drawingEngine,ownerKey,ticker,timeframe,compact,alwaysShowDrawingToolbar,accountPreferences.autosaveDrawings??true,
+    accountPreferences.pinnedDrawingTools,pins=>change({...accountPreferences,pinnedDrawingTools:pins}),
+  );
   const logarithmic = chartLogarithmic(preferences,timeframe);
   const daily = usesDailyCandles(timeframe);
   const calendarFrame = isCalendarChartTimeframe(timeframe) ? timeframe : null;
@@ -411,8 +412,11 @@ export function MarketChart({ symbol, sx, timeframe: controlledTimeframe, onTime
               .finally(()=>{ drawingVolumePending = false; });
           }
           return false;
-        });
-      if (!unadjusted) chart.panes()[0].attachPrimitive(drawings);
+        },()=>loaded&&!catchingUp&&!historyHasGaps);
+      if (!unadjusted) {
+        chart.panes()[0].attachPrimitive(drawings);
+        candles.attachPrimitive(drawings.rangeLabels);
+      }
       let splitMarkers: ISeriesMarkersPluginApi<Time> | undefined;
       let splits: ChartSplit[] = [];
       let splitsDate = "";

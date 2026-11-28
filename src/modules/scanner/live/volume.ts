@@ -3,14 +3,14 @@ import type { NormalizedSnapshot, ScannerVolumeBreakdown } from "./contracts";
 export const SCANNER_SESSION_VOLUME_COLUMNS = ["premarketVolume", "regularVolume", "postMarketVolume"] as const;
 
 export const SCANNER_VOLUME_LABELS = {
-  dayVolume: "Day Vol",
+  dayVolume: "Vol",
   premarketVolume: "Pre Vol",
   regularVolume: "Regular Vol",
   postMarketVolume: "After-hours Vol",
 } as const;
 
 export function scannerVolumeLabel(column: keyof typeof SCANNER_VOLUME_LABELS): string {
-  return column === "dayVolume" ? "Vol" : SCANNER_VOLUME_LABELS[column];
+  return SCANNER_VOLUME_LABELS[column];
 }
 
 export type ScannerPrimaryVolumeField = "dayVolume" | "postMarketVolume";

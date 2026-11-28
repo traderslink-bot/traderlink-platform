@@ -2,10 +2,10 @@ import { drawingToolPaths } from "@/app/(dashboard)/charts/chart-drawing-icons";
 import { drawingGroups } from "@/app/(dashboard)/charts/chart-drawing-groups";
 import { patternGeometry, patternMeasurements } from "@/app/(dashboard)/charts/chart-drawing-patterns";
 import { regressionTrend, validRegressionSettings } from "@/app/(dashboard)/charts/chart-drawing-regression";
-import { AnchoredVwapValues, fixedRangeVolumeProfile } from "@/app/(dashboard)/charts/chart-drawing-volume";
+import { AnchoredVwapValues, fixedRangeVolumeProfile, measuredRangeVolume } from "@/app/(dashboard)/charts/chart-drawing-volume";
 import { describe, expect, it } from "vitest";
 import { copyPattern, forecastOutcome, ghostCandles, ghostSettings, validGhostSettings, validPattern } from "@/app/(dashboard)/charts/chart-drawing-market-data";
-import { applyDrawingChanges, drawingStoragePrefix, subscribeDrawings, drawingTools, drawingDuration, drawingsNeedSaving, fibonacciLevels, fibonacciCurveShape, validFibonacciWedge, fibonacciProjectionShape, validFibonacciBase, validFibonacciChannelWidth, gannFixedCorner, gannShape, pitchforkGeometry, positionLevels, validPositionAnchor, persistDrawings, readDrawings, saveDrawings, type Drawing } from "@/app/(dashboard)/charts/chart-drawings";
+import { applyDrawingChanges, drawingStoragePrefix, subscribeDrawings, drawingTools, drawingDuration, drawingVisibleOn, positionSize, drawingDecimal, drawingsNeedSaving, fibonacciLevels, fibonacciCurveShape, validFibonacciWedge, fibonacciProjectionShape, validFibonacciBase, validFibonacciChannelWidth, gannFixedCorner, gannShape, pitchforkGeometry, positionLevels, validPositionAnchor, persistDrawings, readDrawings, saveDrawings, type Drawing } from "@/app/(dashboard)/charts/chart-drawings";
 
 it("gives every drawing tool its own menu icon", () => {
   expect(Object.keys(drawingToolPaths).sort()).toEqual(Object.keys(drawingTools).sort());
@@ -13,6 +13,51 @@ it("gives every drawing tool its own menu icon", () => {
 });
 
 describe("chart drawing calculations", () => {
+  it("measures either direction with inclusive ends while skipping carried gaps", () => {
+    const candles = [
+      {time:60,volume:213,carried:false},
+      {time:120,volume:900,carried:true},
+      {time:240,volume:109,carried:false},
+    ].map(bar=>({...bar,open:4,high:4,low:4,close:4}));
+    expect(measuredRangeVolume(candles,60,240)).toBe(322);
+    expect(measuredRangeVolume(candles,240,60)).toBe(322);
+    expect(measuredRangeVolume(candles,120,120)).toBe(0);
+    expect(measuredRangeVolume(candles,60,300)).toBeNull();
+  });
+
+  it("sizes long and short plans in whole shares using decimal price distances", () => {
+    const points = (entry:number,target:number,stop:number) => [entry,target,stop].map((price,index)=>({price,time:index}));
+    for (const [tool,anchors] of [
+      ["longPosition",points(.76,.85,.73)],["shortPosition",points(.76,.67,.79)],
+    ] as const) {
+      const plan = positionSize(tool,anchors,"10")!;
+      expect([plan.shares,plan.risk,plan.reward].map(value=>value.toString())).toEqual(["333","9.99","29.97"]);
+    }
+    expect(positionSize("longPosition",points(.76,.85,.73),"0.02")?.shares.toString()).toBe("0");
+    expect(positionSize("longPosition",points(.76,.85,.73),"0.30")?.shares.toString()).toBe("10");
+    expect(positionSize("shortPosition",points(.76,.85,.73),"10")).toBeNull();
+    expect(drawingDecimal("0")).toBeNull();
+    expect(drawingDecimal(".7600")?.toNumber()).toBe(.76);
+  });
+
+  it("restores persisted drawing visibility and the optional position budget alongside older drawings", () => {
+    const key = drawingStoragePrefix + "visibility-and-size:TEST";
+    const legacy:Drawing = {id:"legacy",tool:"horizontalRay",anchors:[{time:60,price:.76}],color:"#38bdf8",text:""};
+    const sized:Drawing = {id:"position",tool:"longPosition",anchors:[legacy.anchors[0],{time:120,price:.85},{time:120,price:.73}],
+      color:"#64748b",text:"",riskBudget:"10",visibleTimeframes:["15m"]};
+    localStorage.setItem(key,JSON.stringify([legacy,sized]));
+    try {
+      const [previous,current] = readDrawings(key);
+      expect(previous).toEqual(legacy);
+      expect(current).toEqual(sized);
+      expect(drawingVisibleOn(previous,"1m")).toBe(true);
+      expect(drawingVisibleOn(current,"15m")).toBe(true);
+      expect(drawingVisibleOn(current,"1m")).toBe(false);
+    } finally {
+      localStorage.removeItem(key);
+    }
+  });
+
   it("scales Fib Circles from opposing corners and speed arcs from the first anchor",()=>{
     const a={x:20,y:110},b={x:80,y:30};
     const circles=fibonacciCurveShape("fibCircles",[a,b],{percentLabels:true},600,600);

@@ -103,3 +103,13 @@ it("restores two additional scanner cards without changing the seven-card defaul
   expect(saved.order.filter(widget => widget === "ticker-workspace")).toHaveLength(1);
   expect(() => readMobileLayout({...saved, order: [...initial.order, "ticker-workspace"]}, "portrait")).toThrow();
 });
+
+it('preserves an explicit Chart view and the position of the optional Chart section',()=>{
+  const layout=defaultMobileLayout('portrait');
+  layout.views={gainers:'chart',momentum:'cards'};
+  layout.sections={momentum:['catalyst','chart','stats']};
+  const restored=readMobileLayout(JSON.parse(JSON.stringify(layout)),'portrait');
+  expect(restored.views).toEqual(layout.views);
+  expect(restored.sections).toEqual(layout.sections);
+  expect(readMobileLayout(JSON.parse(JSON.stringify(defaultMobileLayout('portrait'))),'portrait').sections).toBeUndefined();
+});

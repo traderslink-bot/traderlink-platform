@@ -1,8 +1,8 @@
 import { isScannerCardSlot, type ScannerCardSlot } from "./workspace-scanner-title";
 
-export const CARD_SECTION_LABELS = { stats: "Stats", indicators: "Indicators", catalyst: "Catalyst" } as const;
+export const CARD_SECTION_LABELS = { stats: "Stats", indicators: "Indicators", catalyst: "Catalyst", chart: "Chart" } as const;
 export type CardSection = keyof typeof CARD_SECTION_LABELS;
-export const CARD_SECTIONS: readonly CardSection[] = ["stats", "indicators", "catalyst"];
+export const CARD_SECTIONS: readonly CardSection[] = ["stats", "indicators", "catalyst", "chart"];
 export type CardSectionPreferences = Partial<Record<ScannerCardSlot, readonly CardSection[]>>;
 
 export function readCardSections(value: readonly unknown[]): CardSection[] {

@@ -1,5 +1,7 @@
 "use client";
 
+import { Fragment } from "react";
+import { ScannerChartExpansionButton, ScannerExpandedChartRow, useExpandedScannerCharts } from "../scanner-preset-chart-view";
 import { type WorkspaceSavedRow, type WorkspaceSavedEntry, workspacePrice } from "./broker-workspace-data";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
@@ -80,6 +82,7 @@ export function WorkspaceSavedScanCard({ label, entry, unavailable, retrying, vi
   const tools = (row: WorkspaceSavedRow) => <ScannerRowTools symbol={row.symbol} news={savedScanRowNews(row)} showPageChartOnMobile
     chart={<ScannerChartLaunchControls row={{symbol:row.symbol, exchange:row.exchange}} onOpenChart={onOpenChart}/>}/>;
   const twoRows = view === "two-rows";
+  const {expanded, toggle}=useExpandedScannerCharts();
   const volumeColumns = useWorkspaceVolumeColumns();
   return <DashboardPanel hideHeader>
     <WorkspaceScannerCardHeader>
@@ -87,11 +90,11 @@ export function WorkspaceSavedScanCard({ label, entry, unavailable, retrying, vi
       <ScannerViewSettings label={label} view={view} onViewChange={onViewChange}/>
     </WorkspaceScannerCardHeader>
     {message || !result ? <Alert severity={retrying ? "warning" : "info"}>{message}</Alert> :
-      view === "cards" ? <ScannerStockCards rows={result.rows} screen="saved" now={now} renderTools={tools}
+      (view === "cards" || view === "chart") ? <ScannerStockCards rows={result.rows} screen="saved" chartView={view==="chart"} now={now} renderTools={tools}
         additionalStats={columns?.length ? row => columns.map(column => [column.label,savedScanColumnValue(column,row)]) : undefined}
         renderHalt={symbol=>result.rows.some(row=>row.symbol===symbol && row.halted)?halted:null}/>
       : <TableContainer tabIndex={0} role="region" aria-label="Saved scan results"
-        sx={theme=>({...scannerScrollStyles(theme), flex:1, minHeight:0, maxHeight:420})}>
+        sx={theme=>({...scannerScrollStyles(theme), flex:1, minHeight:0, maxHeight:420, containerType:"inline-size"})}>
         <Table size="small" stickyHeader sx={{...scannerStickyTickerSx,
           "& .MuiTableCell-root":{px:0.5, py:0.3, whiteSpace:"nowrap", fontSize:"0.68rem", fontVariantNumeric:"tabular-nums"},
           "& .MuiTableCell-head":workspaceScannerTableHeaderSx,
@@ -101,14 +104,14 @@ export function WorkspaceSavedScanCard({ label, entry, unavailable, retrying, vi
             <TableCell scope="col" aria-label="Chart and news"/>
             {!twoRows && <><TableCell scope="col" align="right">Price</TableCell><TableCell scope="col" align="right">Day %</TableCell></>}
             <WorkspaceVolumeHeaders columns={volumeColumns}/>
-            <TableCell scope="col" align="right">Dollar vol</TableCell>
+            <TableCell scope="col" align="right">$Vol</TableCell>
             <TableCell scope="col" align="right">Float</TableCell>
             <TableCell scope="col" align="right">Market cap</TableCell>
             {columns?.map(column=><TableCell key={columnKey(column)} scope="col" align="right">{column.label}</TableCell>)}
           </TableRow></TableHead>
           <TableBody>{result.rows.map(row=>{
             const change = scannerGainColor(row.dayChange);
-            return <TableRow key={row.symbol}>
+            return <Fragment key={row.symbol}><TableRow aria-expanded={expanded.has(row.symbol)}>
               <TableCell data-scanner-sticky-ticker>
                 <Stack direction={twoRows ? "column" : "row"} sx={{alignItems:twoRows ? "flex-start" : "center", gap:0.4}}>
                   <Stack direction="row" sx={{alignItems:"center", gap:0.4}}>
@@ -118,7 +121,7 @@ export function WorkspaceSavedScanCard({ label, entry, unavailable, retrying, vi
                   <ScannerCountryFlag country={row.country}/>
                 </Stack>
               </TableCell>
-              <TableCell>{tools(row)}{twoRows && <Stack direction="row" spacing={0.5} sx={{color:change}}>
+              <TableCell>{tools(row)}<ScannerChartExpansionButton symbol={row.symbol} open={expanded.has(row.symbol)} onToggle={()=>toggle(row.symbol)}/>{twoRows && <Stack direction="row" spacing={0.5} sx={{color:change}}>
                 <span>{workspacePrice(row.price)}</span><span>{dayChange(row.dayChange)}</span>
               </Stack>}</TableCell>
               {!twoRows && <><TableCell align="right" sx={{color:change}}>{workspacePrice(row.price)}</TableCell>
@@ -128,7 +131,10 @@ export function WorkspaceSavedScanCard({ label, entry, unavailable, retrying, vi
               <TableCell align="right">{shares(row.float)}</TableCell>
               <TableCell align="right">{compactDollars(row.marketCap)}</TableCell>
               {columns?.map(column=><TableCell key={columnKey(column)} align="right">{savedScanColumnValue(column,row)}</TableCell>)}
-            </TableRow>;
+            </TableRow>
+            {expanded.has(row.symbol)&&<ScannerExpandedChartRow symbol={row.symbol}
+              columns={(twoRows?5:7)+volumeColumns.length+(columns?.length??0)}/>}
+            </Fragment>;
           })}</TableBody>
         </Table>
       </TableContainer>}

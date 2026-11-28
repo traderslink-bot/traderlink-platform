@@ -18,12 +18,30 @@ function listingType(name: string, etf: string): ScannerSecurityType | undefined
   if (etf === "Y") return "ETF";
   if (etf !== "N") return;
   const separator = name.lastIndexOf(" - ");
-  if (separator < 0 && underlyingSecurity.test(name)) return;
+  if (/\bdepositary receipts evidencing units of limited partnership$/iu.test(name)) return "DEPOSITARY_UNIT";
+  if (separator < 0 && underlyingSecurity.test(name)) {
+    if (/\b(?:common units?|beneficial unit certificates) representing\b/iu.test(name)) return "UNIT";
+    return;
+  }
   const description = separator >= 0
     ? name.slice(separator + 3).trim().replace(/^(?:(?:class|series) [A-Z\d-]+ )?(?:non-voting )?/iu, "")
     : equityTypeSuffix.exec(name)?.[1];
-  if (!description) return;
-  return types.find(([pattern]) => pattern.test(description))?.[1];
+  const original = description && types.find(([pattern]) => pattern.test(description))?.[1];
+  if (original) return original;
+  const label = (separator >= 0 ? name.slice(separator + 3) : name).trim();
+  if (/^closed[- ]end fund$/iu.test(label)) return "CLOSED_END_FUND";
+  if (/\bnotes?(?: due\b|$)/iu.test(label) || /\bsubordinated notes\b/iu.test(label)) return "NOTE";
+  if (/\bpreferred\b/iu.test(label) && !/\b(?:units?|warrants?|rights?)\b/iu.test(label)) return "PREFERRED";
+  if (/\bwarrants?$/iu.test(label)) return "WARRANT";
+  if (/\b(?:common units?|units? of beneficial interest|beneficial unit certificates)\b|\bunits?$/iu.test(label)) return "UNIT";
+  if (/\bamerican deposit[ao]ry shares?\b|\b(?:ADS|ADR)(?: \(Brazil\))?$/iu.test(label)) return "DEPOSITARY";
+  const equity = label.replace(/\s*(?:\([^()]*\)|, no par value)$/iu, "").trim();
+  if (/\b(?:common shares of beneficial (?:interest|ownership)|common stock)$/iu.test(equity)) return "COMMON";
+  if (/\bshares of beneficial interest$|\bcmn shs of bi$/iu.test(equity)) return "BENEFICIAL_INTEREST";
+  if (/\bsubordinate voting shares$/iu.test(equity) && !/\bcommon subordinate/iu.test(equity)) return "SUBORDINATE_VOTING";
+  if (/\b(?:ordinary|ord) shares?$/iu.test(equity)) return "ORDINARY";
+  if (/\bcommon (?:stock(?: stock)?|shares?|subordinate voting shares?)$|^class [A-Z] common$/iu.test(equity)) return "COMMON";
+  return undefined;
 }
 
 export function parseNasdaqSecurityTypes(body: string, file: "nasdaqlisted" | "otherlisted", date: string) {

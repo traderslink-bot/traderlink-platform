@@ -102,3 +102,87 @@ test("prioritizes Scanner jobs and preserves saved data when a background ticker
     assert.deepEqual(store.listBackground(), []);
   } finally { store.close(); }
 });
+
+test("replays morning and evening profile observations including legacy history and unknown float", () => {
+  const store = openCompanyRecordStore(":memory:");
+  try {
+    store.reconcileRoster(1, [CLRO], 1000);
+    const pending = [store.claim(1001,100),store.claim(1001,100),store.claim(1001,100)];
+    const legacyProfile = {ticker:"CLRO",name:"ClearOne",currency:"USD",marketCapitalization:12};
+    store.complete(pending.find(job => job.source === "profile"), 1002, legacyProfile);
+    const legacy = store.readProfileHistory("CLRO",{asOf:1002}).observations[0];
+    assert.equal(legacy.capture, "stored-profile");
+    assert.equal(legacy.listing.cik, CLRO.cik);
+    assert.equal(legacy.observedAt, 1002);
+
+    const morning = {ticker:"BIG",exchange:"NASDAQ",name:"Big Company",ipo:"2002-01-01",currency:"USD",
+      marketCapitalization:8600.5,shareOutstanding:100.2,floatingShare:81.04};
+    assert.equal(store.recordProfileObservation("BIG", morning, 2000), true);
+    assert.equal(store.recordProfileObservation("BIG", morning, 2000), false);
+    const pinned = store.readProfileHistory("BIG",{asOf:2000});
+    const evening = {...morning, marketCapitalization:8800.6,shareOutstanding:101.3,floatingShare:undefined};
+    assert.equal(store.recordProfileObservation("BIG", evening, 3000), true);
+    const later = store.readProfileHistory("BIG",{asOf:4000,limit:100});
+    assert.equal(later.observations.length, 2);
+    assert.equal(later.observations[0].marketCap.value, 8_800_600_000);
+    assert.equal(later.observations[0].sharesOutstanding.value, 101_300_000);
+    assert.equal(later.observations[0].tradableFloat.value, null);
+    assert.equal(later.observations[0].listing.key, later.observations[1].listing.key);
+    assert.equal(later.observations[1].tradableFloat.value, 81_040_000);
+    assert.deepEqual(store.readProfileHistory("BIG",{asOf:2000}), pinned);
+    assert.deepEqual(store.readProfileHistory("BIG",{asOf:4000,revision:pinned.revision}), pinned);
+    assert.deepEqual(store.readProfileHistory("BIG",{asOf:1999}).observations, []);
+    const liveProfile = {...legacyProfile,marketCapitalization:13};
+    assert.ok(store.recordProfileObservation("CLRO", liveProfile, 4000, "scheduled"));
+    store.enqueue(pending.find(job => job.source === "profile").subject, "profile", "week/check", 4000);
+    const profileJob = [store.claim(4000,100,"finnhub"),store.claim(4000,100,"finnhub")].find(job => job.source === "profile");
+    assert.ok(store.complete(profileJob,4001,liveProfile));
+    const history = store.readProfileHistory("CLRO",{limit:100}).observations;
+    assert.deepEqual(history.map(item => item.capture), ["provider", "stored-profile"]);
+    assert.equal(history[0].acquisition, "scheduled");
+    assert.equal(history[1].observedAt, 1002);
+  } finally { store.close(); }
+});
+
+
+test("keeps empty profiles unknown and excludes a prior issuer from the current ticker observation across restart", () => {
+  const folder = mkdtempSync(join(tmpdir(), "traderlink-profile-history-"));
+  const path = join(folder, "company.sqlite");
+  let store = openCompanyRecordStore(path);
+  try {
+    const profile = {ticker:"CLRO",name:"First Issuer",exchange:"NASDAQ",currency:"USD",marketCapitalization:15, floatingShare:2};
+    store.reconcileRoster(1, [CLRO], 1000);
+    const previous = store.activeProfileListing("CLRO");
+    assert.ok(store.recordProfileObservation("CLRO", profile, 1001));
+    const first = store.readProfileHistory("CLRO", {asOf:1001});
+    assert.equal(first.current.marketCap.value, 15_000_000);
+
+    assert.ok(store.recordProfileObservation("CLRO", {}, 1010, "scheduled"));
+    assert.equal(store.readProfileHistory("CLRO", {asOf:1010}).current.tradableFloat.value, null);
+    assert.equal(store.readProfileHistory("CLRO", {asOf:1010}).current.listing.key, first.current.listing.key);
+    assert.equal(store.recordProfileObservation("UNKNOWN", {}, 1010), false);
+    assert.ok(store.recordProfileObservation("OUTSIDE", {ticker:"OUTSIDE",name:"Outside",marketCapitalization:750}, 1010));
+    assert.ok(store.recordProfileObservation("OUTSIDE", {}, 1011));
+    assert.equal(store.readProfileHistory("OUTSIDE", {asOf:1011}).current.marketCap.value, null);
+
+    store.reconcileRoster(2, [{symbol:"CLRO",cik:MEDS.cik}], 1020);
+    assert.ok(store.recordProfileObservation("CLRO", profile, 1021, "scheduled", previous));
+    const inTransition = store.readProfileHistory("CLRO", {asOf:1021});
+    assert.equal(inTransition.current, null);
+    assert.equal(inTransition.observations[0].listing.cik, CLRO.cik);
+
+    assert.ok(store.recordProfileObservation("CLRO", {...profile,name:"Second Issuer",marketCapitalization:35}, 1025));
+    assert.ok(store.recordProfileObservation("CLRO", profile, 1030, "scheduled", previous));
+    const evening = store.readProfileHistory("CLRO", {asOf:1030});
+    assert.equal(evening.observations[0].listing.cik, CLRO.cik);
+    assert.equal(evening.current.listing.cik, MEDS.cik);
+    assert.equal(evening.current.marketCap.value, 35_000_000);
+    store.close();
+    store = openCompanyRecordStore(path);
+    assert.deepEqual(store.readProfileHistory("CLRO", {asOf:1001,revision:first.revision}), first);
+    assert.deepEqual(store.readProfileHistory("CLRO", {asOf:1030}), evening);
+  } finally {
+    store.close();
+    rmSync(folder, {recursive:true,force:true});
+  }
+});

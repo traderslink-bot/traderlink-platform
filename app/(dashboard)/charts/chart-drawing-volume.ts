@@ -1,5 +1,5 @@
 import Decimal from "decimal.js";
-import type { Candle } from "@/src/modules/scanner/alpaca/candles";
+import type { Candle, DisplayCandle } from "@/src/modules/scanner/alpaca/candles";
 import { indicatorSource } from "@/src/modules/scanner/alpaca/chart-indicators";
 
 export function candleIndexAtOrAfter(bars:readonly {time:number}[],time:number):number{
@@ -10,6 +10,19 @@ export function candleIndexAtOrAfter(bars:readonly {time:number}[],time:number):
     else high=mid;
   }
   return low;
+}
+
+// Measure the displayed buckets, including both endpoints. Carried prices never add trades.
+export function measuredRangeVolume(bars: readonly DisplayCandle[], first: number, last: number): number | null {
+  const start = Math.min(first, last), end = Math.max(first, last);
+  let index = candleIndexAtOrAfter(bars, start);
+  if (bars[index]?.time !== start || bars[candleIndexAtOrAfter(bars, end)]?.time !== end) return null;
+  let total = 0;
+  for (; index < bars.length && bars[index].time <= end; index++) {
+    const bar = bars[index];
+    if (!bar.carried) total += bar.volume;
+  }
+  return total;
 }
 
 // The chart replaces the source array on corrections and may append or replace its last bar on a stream update.

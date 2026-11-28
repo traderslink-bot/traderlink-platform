@@ -120,6 +120,22 @@ async function options(slot: string) {
 const switchInput = () => document.querySelector('[role="dialog"][aria-label$="view settings"] input[type="checkbox"]');
 
 describe("actual Trading Workspace gainer-card choices", () => {
+  it("persists Chart view for this desktop slot and retains preset readings after reopening", async () => {
+    seed();
+    await mount();
+    const menu = await options("gainers");
+    await click([...menu.querySelectorAll("button")].find(button=>button.textContent==="Chart") ?? null);
+    expect(card("gainers").querySelector('[aria-label="DAY mini chart"]')).toBeTruthy();
+    expect(card("gainers").textContent).toContain("HOD price");
+    const preferences = JSON.parse(localStorage.getItem(desktopKey)!);
+    expect(preferences.layouts[0].views).toMatchObject({gainers:"chart",momentum:"two-rows"});
+    await act(async()=>root!.unmount());
+    root = undefined;
+    await mount();
+    expect(card("gainers").querySelector('[aria-label="DAY mini chart"]')).toBeTruthy();
+    expect(card("gainers").querySelector('button[aria-label$="view: Chart"]')).toBeTruthy();
+  });
+
   it("opens chart arrangement from the Workspace toolbar and saves the new order", async () => {
     seed();
     const key = "traderslink.workspace.charts.v1:gainer-card-test";

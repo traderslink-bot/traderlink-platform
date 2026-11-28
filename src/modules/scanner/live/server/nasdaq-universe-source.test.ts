@@ -82,3 +82,62 @@ describe("Nasdaq scanner universe source",()=>{
     expect(save).toHaveBeenCalledTimes(1);
   });
 });
+
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ListingHistory, listingCapBand } from "./listing-history";
+import { parseNasdaqSecurityTypes } from "./nasdaq-security-types";
+
+it("retains dated observations across a crossing, incomplete pull, rename and restart", async () => {
+  const dir = mkdtempSync(join(tmpdir(),"scanner-listing-"));
+  try {
+    const history = new ListingHistory(join(dir,"listings.sqlite"));
+    let day = "2026-11-03", now = NOW, incomplete = false;
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (incomplete && url.searchParams.get("exchange")==="nyse") return new Response("",{status:503});
+      const response = await request(input);
+      if (url.searchParams.get("exchange")!=="nasdaq") return response;
+      const payload = await response.json();
+      payload.data.rows.push({symbol:"CROSS",marketCap:day.endsWith("03")?"49999999":"300000000"},
+        {symbol:"NOCAP",marketCap:"N/A"}, {symbol:day.endsWith("03")?"OLD":"NEW",marketCap:"510000000"});
+      return Response.json(payload);
+    });
+    const capture = () => collectNasdaqUniverseUpload({tradingDate:day,request:fetcher,now:()=>now,history});
+    const first = await capture();
+    expect(first.csv).not.toContain("OLD,");
+    const morning = history.readAsOf(day,new Date(now))!;
+    expect(history.readAsOf(day,new Date(now-1))).toBeNull();
+    expect(morning.listings.find(row=>row.symbol==="OLD")?.marketCapUsd).toBe(510000000);
+    expect(morning.listings.find(row=>row.symbol==="NOCAP")?.marketCapUsd).toBeNull();
+    expect(morning.coverage[0].missingCap).toBe(1);
+    const calls=fetcher.mock.calls.length;
+    expect(await capture()).toEqual(first);
+    expect(fetcher).toHaveBeenCalledTimes(calls);
+    day="2026-11-04"; now+=86400000; incomplete=true;
+    await expect(capture()).rejects.toThrow("exchange_incomplete");
+    expect(history.readAsOf(day,new Date(now))).toEqual(morning);
+    expect(history.latestAttempt(day,new Date(now))).toMatchObject({complete:0,
+      coverage:expect.arrayContaining([expect.objectContaining({exchange:"NYSE",status:"unavailable"})])});
+    incomplete=false;now+=1000;
+    await capture();
+    const evening=history.readAsOf(day,new Date(now))!;
+    expect(evening.listings.some(row=>row.symbol==="OLD")).toBe(false);
+    expect(evening.listings.some(row=>row.symbol==="NEW")).toBe(true);
+    expect([morning,evening].map(snapshot=>listingCapBand(snapshot.listings.find(row=>row.symbol==="CROSS")!.marketCapUsd)))
+      .toEqual(["nano","small"]);
+    expect([50000000,299999999,2000000000,null].map(listingCapBand)).toEqual(["micro","micro",null,null]);
+    expect(history.readAsOf("2026-11-03",new Date(now))).toEqual(morning);
+  } finally {rmSync(dir,{recursive:true,force:true});}
+});
+
+it("recognizes actual listing descriptions without treating the underlying stock as the instrument",()=>{
+  const names = ["Issuer - Cash Exercise Stakeholder Warrants","Issuer - 8% Cumulative Redeemable Preferred Stock",
+    "Issuer - Closed End Fund","Issuer - 5.25% Senior Notes due 2028","American Vanguard Corporation Common Stock ($0.10 Par Value)",
+    "Issuer American Depositary Shares (each representing 4 Ordinary Shares)","Issuer - Class A Ord Share",
+    "Issuer - Class A","Issuer Warrants to Purchase Common Stock"];
+  const result=parseNasdaqSecurityTypes(["Symbol|Security Name|Market Category|Test Issue|Financial Status|Round Lot Size|ETF|NextShares",
+    ...names.map((name,i)=>`T${i}|${name}|Q|N|N|100|N|N`),"File Creation Time: 1127202621:33|||||||"].join("\n"),"nasdaqlisted","2026-11-27");
+  expect([...result.values()]).toEqual(["WARRANT","PREFERRED","CLOSED_END_FUND","NOTE","COMMON","DEPOSITARY","ORDINARY",undefined,undefined]);
+});

@@ -94,3 +94,35 @@ High Drops uses Alpaca’s separate session highs and ranks qualifying rows by t
 Scanner lists on Scanners and Trading Workspace share the operating-hours notice when the scanner feed reports a closure. This covers weekends, market holidays and early closes during the usual Eastern trading window. The after-hours fallback still follows the Eastern clock. Open sessions with no qualifying rows retain their empty-list message.
 
 Focused verification in the assigned checkout passed 24 tests, including the Sunday notice in all four stock lists on the member and admin views, a holiday, an early close and the return to premarket results. The production-source candidate is local.
+
+### November 28, 2026 — dated Nasdaq listings and security types
+
+The Scanner collector now retains one complete observation per trading date in
+`listing-history.sqlite` under its existing universe directory. It uses the
+three exchange downloads and two directory downloads already made by the
+enabled Scanner worker. A restart reuses the saved Scanner upload. Morning and
+evening readers can use the same observation if nothing newer was collected.
+This change does not request a second intraday valuation.
+
+Use the server-side `ListingHistory.readAsOf(tradingDate, knownAt)` for the last
+complete observation available by that instant. Check the returned trading date
+and observation timestamp. `latestAttempt(tradingDate, knownAt)` exposes coverage
+from an unsuccessful collection on the requested date. Exchange and symbol
+identify a listing within an observation. A later disappearance or rename leaves
+the earlier record intact. No cross-symbol issuer identity is inferred.
+The currency is USD. The source supplies a collection timestamp, not a per-stock
+valuation timestamp. Rows include positive caps through $2B inclusive and
+unclassified-cap rows with null. The small-cap band ends below $2B. Counts by
+exchange report received rows, invalid listings, caps above the ceiling, missing
+caps, unknown security types and known non-common types. Filters and candle
+subscriptions use their existing separate thresholds.
+
+Earlier evidence includes the November 22 cap-limited archive roster and the
+November 23 dated Scanner snapshot with two source-hashed uploads. Neither is a
+complete $2B observation. No historic memberships were manufactured. The first
+verified production $2B capture date is pending installation and the first
+successful market-day collection. Isolated tests cover threshold crossings,
+missing caps, symbol changes, failed exchange pulls, retries, restart reuse,
+and edition-time reads. Replaying the saved November 27 Nasdaq listing files
+classified 115 of the 129 November 23 blanks. The remaining 14 lack a supported
+unambiguous instrument description in those files.

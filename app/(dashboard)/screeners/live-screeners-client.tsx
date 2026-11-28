@@ -1,5 +1,7 @@
 "use client";
 
+import { ScanChartScope } from "./scanner-result-chart-controls";
+import { ScannerChartExpansionButton, ScannerExpandedChartRow, useExpandedScannerCharts } from "./scanner-preset-chart-view";
 import { scannerPercent, scannerRelativeVolume } from "./scanner-number-format";
 import { gainerCardTitle } from "@/src/modules/scanner/live/gainer-card-policy";
 import { scannerPriceNumber } from "./scanner-price";
@@ -23,7 +25,6 @@ import Portal from "@mui/material/Portal";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import ButtonBase from "@mui/material/ButtonBase";
 import Checkbox from "@mui/material/Checkbox";
 import Chip from "@mui/material/Chip";
 import Drawer from "@mui/material/Drawer";
@@ -168,7 +169,6 @@ const movementTableSx={
   '@keyframes scanner-price-up':{ from:{ backgroundColor:"rgba(46,125,50,0.22)" },to:{ backgroundColor:"transparent" } },
   '@keyframes scanner-price-down':{ from:{ backgroundColor:"rgba(211,47,47,0.18)" },to:{ backgroundColor:"transparent" } },
 };
-const visibleExpandedPanelSx={boxSizing:"border-box",left:0,position:"sticky",width:"100cqw"} as const;
 function movementRowSx(direction:"up"|"down"|undefined) {
   return { animation:direction?`scanner-price-${direction} 900ms ease-out`:"none",'@media (prefers-reduced-motion: reduce)':{ animation:"none" } };
 }
@@ -181,10 +181,8 @@ function MomentumSignalRow({row,colSpan,leftOffset}:{row:LiveScannerRow;colSpan:
 
 function CompactStockTable({ rows,screen,onOpenChart,haltByTicker,compactDesktop=false,twoRows=false }: { rows: readonly LiveScannerRow[]; screen: ScannerKind; onOpenChart:(row:LiveScannerRow)=>void; haltByTicker:ReadonlyMap<string,ScannerActiveHalt>; compactDesktop?:boolean; twoRows?:boolean }) {
   const allowAdd=useSideCardChartControls();
-  const [expandedSymbol,setExpandedSymbol]=useState<string|null>(null);
+  const {expanded: expandedSymbols, toggle}=useExpandedScannerCharts();
   const movement=usePriceMovement(rows);
-  const toggle=(symbol:string)=>setExpandedSymbol(current=>current===symbol?null:symbol);
-  const metric=(label:string,content:string,change?:number|null)=><Box sx={{ minWidth:0 }}><Typography sx={{ color:"warning.main",fontSize:"0.68rem",fontWeight:750,lineHeight:1,textTransform:"uppercase" }}>{label}</Typography><Typography sx={{ fontSize:"0.9rem",fontWeight:750,lineHeight:1.3,mt:0.45,color:change===undefined?undefined:scannerGainColor(change) }}>{content}</Typography></Box>;
   const { selected } = useScannerVolumeColumns(screen);
   const mainVolume = scannerPrimaryVolumeField(screen === "gainers" && rows[0]?.gainBasis === "today_regular_close");
   const volumes = [mainVolume, ...selected.filter(metric => metric !== mainVolume)] as const;
@@ -192,8 +190,8 @@ function CompactStockTable({ rows,screen,onOpenChart,haltByTicker,compactDesktop
   const volumeCells = (row:LiveScannerRow) => volumes.map(metric =>
     <TableCell key={metric} align={metric === "dayVolume" ? "left" : "right"}>{row[metric] == null ? "n/a" : compact.format(row[metric])}</TableCell>);
   const allHeaders=screen==="gainers"
-    ? [{label:"",width:allowAdd?96:72},{label:"Ticker",width:48},{label:"Price",width:54},{label:"Gain %",width:48},...volumeHeaders,{label:"Float",width:50},{label:"T/O",width:58},{label:"RVOL",width:44},{label:"HOD",width:62}]
-    : [{label:"",width:allowAdd?96:72},{label:"Ticker",width:48},{label:"Price",width:54},{label:"Day %",width:48},...volumeHeaders,{label:"1min %",width:48},{label:"5min %",width:48},{label:"1min Vol",width:58},{label:"5min Vol",width:58},{label:"1min ↑",width:48},{label:"5min ↑",width:48},{label:"Float",width:50},{label:"Spread",width:50}];
+    ? [{label:"",width:allowAdd?112:88},{label:"Ticker",width:48},{label:"Price",width:54},{label:"Gain %",width:48},...volumeHeaders,{label:"Float",width:50},{label:"T/O",width:58},{label:"RVOL",width:44},{label:"HOD",width:62},{label:"LOD",width:56}]
+    : [{label:"",width:allowAdd?112:88},{label:"Ticker",width:48},{label:"Price",width:54},{label:"Day %",width:48},...volumeHeaders,{label:"1min %",width:48},{label:"5min %",width:48},{label:"1min Vol",width:58},{label:"5min Vol",width:58},{label:"1min ↑",width:48},{label:"5min ↑",width:48},{label:"Float",width:50},{label:"Spread",width:50}];
   const headers=twoRows?allHeaders.slice(1):[...allHeaders,{label:"Country",width:44}];
   return <TableContainer aria-label={compactDesktop?`${SCREEN_LABELS[screen]} compact list`:undefined}
     role={compactDesktop?"region":undefined} tabIndex={compactDesktop?0:undefined}
@@ -201,39 +199,16 @@ function CompactStockTable({ rows,screen,onOpenChart,haltByTicker,compactDesktop
     <Table aria-label={twoRows?`${SCREEN_LABELS[screen]} two-row stocks`:compactDesktop?`${SCREEN_LABELS[screen]} compact stocks`:"Screener stocks"} stickyHeader={compactDesktop} size="small" sx={{ ...movementTableSx,...scannerStickyTickerSx,tableLayout:"fixed",width:headers.reduce((total,header)=>total+header.width,0),minWidth:headers.reduce((total,header)=>total+header.width,0),'& .MuiTableCell-root':{ fontSize:"0.68rem",px:0.2,py:0.34 },'& .MuiTableCell-head':{ color:"text.secondary",fontSize:"0.6rem",fontWeight:750,lineHeight:1,pb:0.7,whiteSpace:"nowrap" } }}>
       <colgroup>{headers.map((header,index)=><col key={index} style={{width:header.width}}/>)}</colgroup>
       <TableHead><TableRow>{headers.map((header,index)=><TableCell data-scanner-sticky-ticker={header.label==="Ticker"?true:undefined} align={"align" in header ? header.align : "left"} aria-label={header.label||(index===0?"Chart, news and details":undefined)} title={header.label==="T/O"?scannerFloatTurnoverTitle(mainVolume):undefined} key={`${header.label}-${index}`} sx={{ width:header.width }}>{header.label}</TableCell>)}</TableRow></TableHead>
-      <TableBody>{rows.map(row=>{const expanded=expandedSymbol===row.symbol;const traded=formatScannerFloatTurnover(row,mainVolume);const expandedMetrics=(screen==="gainers"?[
-        metric("HOD price",`$${priceValue(row.dayHigh)}`),
-        metric("HOD",value(row.offHighPercent,"%"),row.offHighPercent),
-        metric("Session low",`$${priceValue(row.dayLow)}`),
-        row.relativeVolume==null?null:metric("RVOL",scannerRelativeVolume(row.relativeVolume)),
-        metric("T/O",traded),
-      ]:[
-        row.momentumHit || row.momentumSignals?.length ? metric("Detected",momentumSignalText(row)) : null,
-        row.activity.episodeShares==null?null:metric("Episode volume",compact.format(row.activity.episodeShares)),
-        row.activity.episodeDollarVolume==null?null:metric("Episode $ volume",`$${compact.format(row.activity.episodeDollarVolume)}`),
-        row.activity.episodeSeconds==null?null:metric("Episode time",`${number.format(row.activity.episodeSeconds)}s`),
-        metric("Day %",value(row.sessionGain,"%"),row.sessionGain),
-        row.postMarketGain===undefined?null:metric("Post %",value(row.postMarketGain,"%"),row.postMarketGain),
-        row.volume===null?null:metric("Session volume",compact.format(row.volume)),
-        row.activity.fiveMinuteVolume==null?null:metric("5m Vol",compact.format(row.activity.fiveMinuteVolume)),
-        row.activity.volumeAcceleration===null?null:metric("1m Vol Spike",`${number.format(row.activity.volumeAcceleration)}×`),
-        row.activity.fiveMinuteVolumeSpike==null?null:metric("5m Vol Spike",`${number.format(row.activity.fiveMinuteVolumeSpike)}×`),
-        row.relativeVolume==null?null:metric("RVOL",scannerRelativeVolume(row.relativeVolume)),
-        metric("HOD price",`$${priceValue(row.dayHigh)}`),
-        metric("Below HOD",value(row.offHighPercent,"%"),row.offHighPercent),
-        metric("Session low",`$${priceValue(row.dayLow)}`),
-        metric("Turnover",traded),
-        row.spreadPercent===null?null:metric("Spread",scannerPercent(row.spreadPercent)),
-      ]).filter(Boolean);const secondRowTools=<Box data-compact-row-controls sx={{display:"grid",gridTemplateColumns:allowAdd?"44px 20px 12px":"20px 20px 12px",alignItems:"center",columnGap:"8px",width:allowAdd?92:68}}><ChartButton row={row} onOpenChart={onOpenChart}/><NewsLinks row={row}/><ButtonBase aria-label={`${expanded?"Collapse":"Expand"} ${row.symbol} two-row details`} aria-expanded={expanded} onClick={()=>toggle(row.symbol)} sx={{color:"text.secondary",fontSize:"0.9rem",height:20,minWidth:12}}>{expanded?"−":"+"}</ButtonBase></Box>;return <Fragment key={row.symbol}>
-        <TableRow aria-expanded={expanded} hover onClick={()=>toggle(row.symbol)} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();toggle(row.symbol);}}} sx={{ ...movementRowSx(movement[row.symbol]),cursor:"pointer",'& > td':{borderBottom:twoRows||screen==="momentum"?"none":undefined},'&:focus-visible':{ outline:"2px solid",outlineColor:"primary.main",outlineOffset:-2 } }} tabIndex={0}>
-          {!twoRows?<TableCell sx={{px:"0.125rem !important"}}><Box data-compact-row-controls sx={{display:"grid",gridTemplateColumns:allowAdd?"44px 20px 12px":"20px 20px 12px",alignItems:"center",columnGap:"8px",width:allowAdd?92:68}}><ChartButton row={row} onOpenChart={onOpenChart}/><NewsLinks row={row}/><Typography aria-hidden component="span" sx={{color:"text.secondary",fontSize:"0.9rem",fontWeight:700,lineHeight:1}}>{expanded?"−":"+"}</Typography></Box></TableCell>:null}
+      <TableBody>{rows.map(row=>{const expanded=expandedSymbols.has(row.symbol);const traded=formatScannerFloatTurnover(row,mainVolume);const secondRowTools=<Box data-compact-row-controls sx={{display:"grid",gridTemplateColumns:allowAdd?"44px 20px 24px":"20px 20px 24px",alignItems:"center",columnGap:"8px",width:allowAdd?104:80}}><ChartButton row={row} onOpenChart={onOpenChart}/><NewsLinks row={row}/><ScannerChartExpansionButton symbol={row.symbol} open={expanded} onToggle={()=>toggle(row.symbol)}/></Box>;return <Fragment key={row.symbol}>
+        <TableRow aria-expanded={expanded} hover onClick={()=>toggle(row.symbol)} onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();toggle(row.symbol);}}} sx={{ ...movementRowSx(movement[row.symbol]),cursor:"pointer",'& > td':{borderBottom:twoRows||screen==="momentum"?"none":undefined},'&:focus-visible':{ outline:"2px solid",outlineColor:"primary.main",outlineOffset:-2 } }} tabIndex={0}>
+          {!twoRows?<TableCell sx={{px:"0.125rem !important"}}><Box data-compact-row-controls sx={{display:"grid",gridTemplateColumns:allowAdd?"44px 20px 24px":"20px 20px 24px",alignItems:"center",columnGap:"8px",width:allowAdd?104:80}}><ChartButton row={row} onOpenChart={onOpenChart}/><NewsLinks row={row}/><ScannerChartExpansionButton symbol={row.symbol} open={expanded} onToggle={()=>toggle(row.symbol)}/></Box></TableCell>:null}
           <TableCell data-scanner-sticky-ticker><Stack direction="row" sx={{alignItems:"center",gap:0.25,minWidth:0}}><ScannerPageTicker symbol={row.symbol}/><ScreenerHaltIndicator halt={haltByTicker.get(row.symbol)}/></Stack></TableCell>
           <TableCell><Typography noWrap sx={{fontSize:"0.68rem",fontWeight:500,color:scannerGainColor(row.sessionGain)}}>${priceValue(row.price)}</Typography></TableCell>
           {screen==="gainers"?<>
             <TableCell sx={{color:scannerGainColor(row.sessionGain)}}>{value(row.sessionGain,"%")}</TableCell>
             {volumeCells(row)}<TableCell>{floatValue(row.float)}</TableCell>
             <TableCell>{traded}</TableCell><TableCell>{scannerRelativeVolume(row.relativeVolume)}</TableCell>
-            <TableCell sx={{color:scannerGainColor(row.offHighPercent)}}>{value(row.offHighPercent,"%")}</TableCell>
+            <TableCell sx={{color:scannerGainColor(row.offHighPercent)}}>{value(row.offHighPercent,"%")}</TableCell><TableCell>{"$"+priceValue(row.dayLow)}</TableCell>
           </>:<>
             <TableCell sx={{color:scannerGainColor(row.sessionGain)}}>{value(row.sessionGain,"%")}</TableCell>{volumeCells(row)}<TableCell sx={{color:scannerGainColor(row.activity.oneMinuteGain)}}>{scannerPercent(row.activity.oneMinuteGain)}</TableCell>
             <TableCell sx={{color:scannerGainColor(row.activity.fiveMinuteGain)}}>{scannerPercent(row.activity.fiveMinuteGain)}</TableCell>
@@ -249,13 +224,7 @@ function CompactStockTable({ rows,screen,onOpenChart,haltByTicker,compactDesktop
           </Box>
         </TableCell></TableRow>:null}
         {!twoRows&&screen==="momentum"?<MomentumSignalRow row={row} colSpan={headers.length} leftOffset="4.5rem"/>:null}
-        {expanded?<TableRow><TableCell colSpan={headers.length} sx={{ bgcolor:"action.hover",p:"0 !important" }}>
-          <Box sx={{...visibleExpandedPanelSx,px:0.5,py:1}}>{expandedMetrics.length?<Box sx={{ display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",columnGap:1.25,rowGap:1.6,py:0.6 }}>
-            {expandedMetrics.map((item,index)=><Fragment key={index}>{item}</Fragment>)}
-          </Box>:null}
-          <Box sx={{mt:1}}><NewsLinks row={row}/></Box>
-          </Box>
-        </TableCell></TableRow>:null}
+        {expanded?<ScannerExpandedChartRow symbol={row.symbol} columns={headers.length}/>:null}
       </Fragment>})}</TableBody>
     </Table>
   </TableContainer>;
@@ -263,7 +232,7 @@ function CompactStockTable({ rows,screen,onOpenChart,haltByTicker,compactDesktop
 
 function Results({ results,screen,onOpenChart,haltByTicker }: { results: LiveScreenResults; screen: ScannerKind; onOpenChart:(row:LiveScannerRow)=>void; haltByTicker:ReadonlyMap<string,ScannerActiveHalt> }) {
   const allowAdd=useSideCardChartControls();
-  const [expandedDesktopSymbol,setExpandedDesktopSymbol]=useState<string|null>(null);
+  const {expanded: expandedDesktopSymbols, toggle: toggleDesktopChart}=useExpandedScannerCharts();
   const movement=usePriceMovement(results.rows);
   const showPostGain=screen==="momentum"&&results.rows.some(row=>row.postMarketGain!==undefined);
   const { selected } = useScannerVolumeColumns(screen);
@@ -284,24 +253,29 @@ function Results({ results,screen,onOpenChart,haltByTicker }: { results: LiveScr
   return <>
     <TableContainer sx={theme=>({ ...scannerScrollStyles(theme),containerType:"inline-size",display:{ xs:"none",md:"block" },maxHeight:"calc(100dvh - 210px)" })}>
       {screen==="gainers"?<Table stickyHeader size="small" sx={desktopTableSx}><TableHead><TableRow>
-        <TableCell aria-label="Chart and news" sx={{ px:"0 !important",width:48 }}/>
-        {['Ticker','Price','Gain%',...volumeLabels,'Float','T/O','RVOL','HOD','Country'].map(label => <TableCell data-scanner-sticky-ticker={label==="Ticker"?true:undefined} key={label} title={label==="T/O"?scannerFloatTurnoverTitle(mainVolume):undefined} align={label!=="Vol"&&volumeLabels.includes(label) ? "right" : "left"}>{label}</TableCell>)}
-      </TableRow></TableHead><TableBody>{results.rows.map(row=><TableRow hover key={row.symbol} sx={movementRowSx(movement[row.symbol])}>
-        <TableCell sx={{ px:"0 !important",width:allowAdd?72:48 }}><Stack direction="row" sx={{alignItems:"center",gap:0.5}}><ChartButton onOpenChart={onOpenChart} row={row}/><NewsLinks row={row}/></Stack></TableCell>
+        <TableCell aria-label="Chart, news and mini chart" sx={{ px:"0 !important",width:allowAdd?100:76 }}/>
+        {['Ticker','Price','Gain%',...volumeLabels,'Float','T/O','RVOL','HOD','LOD','Country'].map(label => <TableCell data-scanner-sticky-ticker={label==="Ticker"?true:undefined} key={label} title={label==="T/O"?scannerFloatTurnoverTitle(mainVolume):undefined} align={label!=="Vol"&&volumeLabels.includes(label) ? "right" : "left"}>{label}</TableCell>)}
+      </TableRow></TableHead><TableBody>{results.rows.map(row=><Fragment key={row.symbol}><TableRow hover tabIndex={0}
+        aria-expanded={expandedDesktopSymbols.has(row.symbol)} onClick={()=>toggleDesktopChart(row.symbol)}
+        onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==="Enter"||event.key===" ")){event.preventDefault();toggleDesktopChart(row.symbol);}}}
+        sx={{...movementRowSx(movement[row.symbol]),cursor:"pointer"}}>
+        <TableCell sx={{ px:"0 !important",width:allowAdd?104:80 }}><Stack direction="row" sx={{alignItems:"center",gap:0.5}}><ChartButton onOpenChart={onOpenChart} row={row}/><NewsLinks row={row}/><ScannerChartExpansionButton symbol={row.symbol} open={expandedDesktopSymbols.has(row.symbol)} onToggle={()=>toggleDesktopChart(row.symbol)}/></Stack></TableCell>
         <TableCell data-scanner-sticky-ticker sx={{ fontWeight:800,pl:"0.5rem !important" }}><Stack direction="row" sx={{alignItems:"center",gap:0.25}}><ScannerPageTicker symbol={row.symbol}/><ScreenerHaltIndicator halt={haltByTicker.get(row.symbol)}/></Stack></TableCell>
         <TableCell sx={{color:scannerGainColor(row.sessionGain)}}>${priceValue(row.price)}</TableCell><TableCell sx={{ color:scannerGainColor(row.sessionGain),fontWeight:750 }}>{value(row.sessionGain,"%")}</TableCell>
         {volumeCells(row)}<TableCell>{floatValue(row.float)}</TableCell>
         <TableCell>{formatScannerFloatTurnover(row,mainVolume)}</TableCell><TableCell>{scannerRelativeVolume(row.relativeVolume)}</TableCell>
-        <TableCell sx={{color:scannerGainColor(row.offHighPercent)}}>{value(row.offHighPercent,"%")}</TableCell><TableCell><ScannerCountryFlag country={row.country}/></TableCell>
-      </TableRow>)}</TableBody></Table>:<Table stickyHeader size="small" sx={desktopTableSx}><TableHead><TableRow>
-        <TableCell aria-label="Details" sx={{ px:"0 !important",width:22 }}/>
+        <TableCell sx={{color:scannerGainColor(row.offHighPercent)}}>{value(row.offHighPercent,"%")}</TableCell><TableCell>{"$"+priceValue(row.dayLow)}</TableCell><TableCell><ScannerCountryFlag country={row.country}/></TableCell>
+      </TableRow>
+        {expandedDesktopSymbols.has(row.symbol)&&<ScannerExpandedChartRow symbol={row.symbol} columns={volumes.length+10}/>}
+      </Fragment>)}</TableBody></Table>:<Table stickyHeader size="small" sx={desktopTableSx}><TableHead><TableRow>
+        <TableCell aria-label="Mini chart" sx={{ px:"0 !important",width:28 }}/>
         <TableCell aria-label="Chart and news" sx={{ px:"0.125rem !important",width:48 }}/>
         {['Ticker','Price','Day %',...(showPostGain?['Post %']:[]),...volumeLabels,'1min','5min','1min Vol','5min Vol','1min ↑','5min ↑','Float','Spread','Country'].map(label => <TableCell data-scanner-sticky-ticker={label==="Ticker"?true:undefined} key={label} align={label!=="Vol"&&volumeLabels.includes(label) ? "right" : "left"} title={label==='Day %'?"Change from the previous trading day's regular close":label==='Post %'?"After-hours change from today's regular close":undefined}>{label}</TableCell>)}
-      </TableRow></TableHead><TableBody>{results.rows.map(row=>{const expanded=expandedDesktopSymbol===row.symbol;return <Fragment key={row.symbol}>
-        <TableRow aria-expanded={expanded} hover onClick={()=>setExpandedDesktopSymbol(current=>current===row.symbol?null:row.symbol)}
-          onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();setExpandedDesktopSymbol(current=>current===row.symbol?null:row.symbol);}}}
+      </TableRow></TableHead><TableBody>{results.rows.map(row=>{const expanded=expandedDesktopSymbols.has(row.symbol);return <Fragment key={row.symbol}>
+        <TableRow aria-expanded={expanded} hover onClick={()=>toggleDesktopChart(row.symbol)}
+          onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();toggleDesktopChart(row.symbol);}}}
           sx={{ ...movementRowSx(movement[row.symbol]),cursor:"pointer",'& > td':{borderBottom:"none"},'&:focus-visible':{ outline:"2px solid",outlineColor:"primary.main",outlineOffset:-2 } }} tabIndex={0}>
-          <TableCell sx={{ px:"0 !important",width:22 }}><ButtonBase aria-label={`${expanded?"Collapse":"Expand"} ${row.symbol} details`} onClick={event=>{event.stopPropagation();setExpandedDesktopSymbol(current=>current===row.symbol?null:row.symbol);}} sx={{ bgcolor:"rgba(255,193,7,0.14)",borderRadius:0.75,color:"warning.main",fontSize:"0.75rem",fontWeight:800,height:20,minWidth:20,'&:hover':{ bgcolor:"rgba(255,193,7,0.24)" },'&:focus-visible':{ outline:"2px solid",outlineColor:"warning.main",outlineOffset:1 } }}>{expanded?"−":"+"}</ButtonBase></TableCell>
+          <TableCell sx={{ px:"0 !important",width:28 }}><ScannerChartExpansionButton symbol={row.symbol} open={expanded} onToggle={()=>toggleDesktopChart(row.symbol)}/></TableCell>
           <TableCell sx={{ px:"0.125rem !important",width:allowAdd?72:48 }}><Stack direction="row" sx={{alignItems:"center",gap:0.5}}><ChartButton onOpenChart={onOpenChart} row={row}/><NewsLinks row={row}/></Stack></TableCell>
           <TableCell data-scanner-sticky-ticker sx={{ fontWeight:800,pl:"0.3rem !important" }}><Stack direction="row" sx={{alignItems:"center",gap:0.25}}><ScannerPageTicker symbol={row.symbol}/><ScreenerHaltIndicator halt={haltByTicker.get(row.symbol)}/></Stack></TableCell>
           <TableCell sx={{color:scannerGainColor(row.sessionGain)}}>${priceValue(row.price)}</TableCell><TableCell sx={{ color:scannerGainColor(row.sessionGain),fontWeight:750 }}>{value(row.sessionGain,"%")}</TableCell>
@@ -314,31 +288,16 @@ function Results({ results,screen,onOpenChart,haltByTicker }: { results: LiveScr
           <TableCell><ScannerCountryFlag country={row.country}/></TableCell>
         </TableRow>
         <MomentumSignalRow row={row} colSpan={momentumColumnCount} leftOffset="3.4rem"/>
-        {expanded?<TableRow><TableCell colSpan={momentumColumnCount} sx={{ bgcolor:"action.hover",p:"0 !important" }}>
-          <Box sx={{...visibleExpandedPanelSx,display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:2,p:1.25}}>
-            {[
-              ["Detected",momentumSignalText(row)],
-              ["Episode volume",row.activity.episodeShares==null?"n/a":compact.format(row.activity.episodeShares)],
-              ["Episode $ volume",row.activity.episodeDollarVolume==null?"n/a":`$${compact.format(row.activity.episodeDollarVolume)}`],
-              ["Episode time",row.activity.episodeSeconds==null?"n/a":`${number.format(row.activity.episodeSeconds)}s`],
-              ["$ × Vol",row.dollarVolume===null?"n/a":`$${compact.format(row.dollarVolume)}`],
-              ["RVOL",scannerRelativeVolume(row.relativeVolume)],
-              ["HOD price",`$${priceValue(row.dayHigh)}`],
-              ["Below HOD",value(row.offHighPercent,"%")],
-              ["Session low",`$${priceValue(row.dayLow)}`],
-              ["Turnover",formatScannerFloatTurnover(row,mainVolume)],
-            ].map(([label,content])=><Box key={label}><Typography sx={{ color:"warning.main",fontSize:"0.68rem",fontWeight:750,lineHeight:1,textTransform:"uppercase" }}>{label}</Typography><Typography sx={{ fontSize:"0.86rem",fontWeight:750,mt:0.45,color:label==="Below HOD"?scannerGainColor(row.offHighPercent):undefined }}>{content}</Typography></Box>)}
-          </Box>
-        </TableCell></TableRow>:null}
+        {expanded?<ScannerExpandedChartRow symbol={row.symbol} columns={momentumColumnCount}/>:null}
       </Fragment>})}</TableBody></Table>}
     </TableContainer>
     <Box sx={{ display:{ xs:"block",md:"none" },mb:-2,mx:-2 }}><CompactStockTable haltByTicker={haltByTicker} onOpenChart={onOpenChart} rows={results.rows} screen={screen}/></Box>
   </>;
 }
 
-function ScannerResultView({ results,screen,onOpenChart,haltByTicker,now,compactDesktop=false,displayMode="table" }: { results: LiveScreenResults | undefined; screen: ScannerKind; onOpenChart:(row:LiveScannerRow)=>void; haltByTicker:ReadonlyMap<string,ScannerActiveHalt>; now:number; compactDesktop?:boolean; displayMode?:"table"|"cards"|"two-rows" }) {
+function ScannerResultView({ results,screen,onOpenChart,haltByTicker,now,compactDesktop=false,displayMode="table" }: { results: LiveScreenResults | undefined; screen: ScannerKind; onOpenChart:(row:LiveScannerRow)=>void; haltByTicker:ReadonlyMap<string,ScannerActiveHalt>; now:number; compactDesktop?:boolean; displayMode?:ScannerView }) {
   if (!results) return <Skeleton height={440} variant="rounded"/>;
-  if(displayMode==="cards")return results.rows.length?<ScannerStockCards rows={results.rows} screen={screen} now={now}
+  if(displayMode==="cards"||displayMode==="chart")return results.rows.length?<ScannerStockCards rows={results.rows} screen={screen} now={now} chartView={displayMode==="chart"}
     renderHalt={symbol=><ScreenerHaltIndicator halt={haltByTicker.get(symbol)}/>}
     renderTools={row=><Box sx={{display:"flex",alignItems:"center",gap:0.65,flexShrink:0}}>
       <ChartButton row={row} onOpenChart={onOpenChart}/><NewsLinks row={row}/>
@@ -712,10 +671,10 @@ export function LiveScreenersClient({ admin=false, verifiedLevels=false, singleS
         sx={{m:0,'& .MuiFormControlLabel-label':{fontSize:"0.75rem"}}}/>)}
     </Box>
     <Box sx={{display:"grid",gridTemplateColumns:{xs:"minmax(0,1fr)",md:"repeat(2,minmax(0,1fr))"},gap:0.5,flex:{md:1},minHeight:0,gridTemplateRows:{md:`repeat(${Math.max(2,Math.ceil(Object.values(workspaceScreenersSelected).filter(Boolean).length/2))},minmax(0,1fr))`},alignItems:"stretch",'& > *':{minWidth:0}}}>
-    {(['gainers','momentum'] as const).filter(kind=>workspaceScreenersSelected[kind]).map(kind=><SidebarScreenerCard key={kind}><DashboardPanel title={SCREEN_LABELS[kind]} action={viewSettings(kind)}>{contents(kind,true,true)}</DashboardPanel></SidebarScreenerCard>)}
-    {workspaceScreenersSelected.declines?<SidebarScreenerCard><DeclinesCard now={checkedAt} view={displayModes["top-losers"]} onViewChange={view=>setDisplayModes(previous=>({...previous,"top-losers":view}))} results={model?.declines} notice={memberNotice} session={model?.session??null} haltByTicker={haltByTicker} onOpenChart={row=>setChartRow({...row,showDetails:true})}/></SidebarScreenerCard>:null}
-    {workspaceScreenersSelected.pullbacks?<SidebarScreenerCard><PremarketPullbacksCard now={checkedAt} view={displayModes["high-drops"]} onViewChange={view=>setDisplayModes(previous=>({...previous,"high-drops":view}))} rapid={model?.declines?.rapid} results={model?.premarketPullbacks} notice={memberNotice} haltByTicker={haltByTicker} onOpenChart={row=>setChartRow({...row,showDetails:true})}/></SidebarScreenerCard>:null}
-    {workspaceScreenersSelected.events?<SidebarScreenerCard><ScreenerPressReleaseBoard compact data={marketEventsData} managedActiveHalts={activeHalts} haltSourceUnavailable={model?.activeHaltSourceUnavailable} onOpenChart={row=>setChartRow({...row,showDetails:true})}/></SidebarScreenerCard>:null}
+    {(['gainers','momentum'] as const).filter(kind=>workspaceScreenersSelected[kind]).map(kind=><SidebarScreenerCard key={kind}><ScanChartScope scanId={"screeners:sidebar:" + kind}><DashboardPanel title={SCREEN_LABELS[kind]} action={viewSettings(kind)}>{contents(kind,true,true)}</DashboardPanel></ScanChartScope></SidebarScreenerCard>)}
+    {workspaceScreenersSelected.declines?<SidebarScreenerCard><ScanChartScope scanId="screeners:sidebar:top-losers"><DeclinesCard now={checkedAt} view={displayModes["top-losers"]} onViewChange={view=>setDisplayModes(previous=>({...previous,"top-losers":view}))} results={model?.declines} notice={memberNotice} session={model?.session??null} haltByTicker={haltByTicker} onOpenChart={row=>setChartRow({...row,showDetails:true})}/></ScanChartScope></SidebarScreenerCard>:null}
+    {workspaceScreenersSelected.pullbacks?<SidebarScreenerCard><ScanChartScope scanId="screeners:sidebar:high-drops"><PremarketPullbacksCard now={checkedAt} view={displayModes["high-drops"]} onViewChange={view=>setDisplayModes(previous=>({...previous,"high-drops":view}))} rapid={model?.declines?.rapid} results={model?.premarketPullbacks} notice={memberNotice} haltByTicker={haltByTicker} onOpenChart={row=>setChartRow({...row,showDetails:true})}/></ScanChartScope></SidebarScreenerCard>:null}
+    {workspaceScreenersSelected.events?<SidebarScreenerCard><ScanChartScope scanId="screeners:sidebar:market-events"><ScreenerPressReleaseBoard compact data={marketEventsData} managedActiveHalts={activeHalts} haltSourceUnavailable={model?.activeHaltSourceUnavailable} onOpenChart={row=>setChartRow({...row,showDetails:true})}/></ScanChartScope></SidebarScreenerCard>:null}
     </Box>
     {Object.values(workspaceScreenersSelected).some(Boolean)?null:<Typography color="text.secondary" sx={{fontSize:"0.75rem"}}>Select scanners to display their cards.</Typography>}
   </Stack></ScannerNewsDrawerProvider></SideCardChartControls>;
@@ -799,7 +758,7 @@ export function LiveScreenersClient({ admin=false, verifiedLevels=false, singleS
         }}),
       '& .MuiTypography-h2':{ color:"text.primary",fontSize:"0.9rem",fontWeight:850,lineHeight:1.2 },
     }}>
-      {(["gainers","momentum"] as const).filter(showScanner).map(kind=><ScannerWorkspaceCard key={kind} slot={workspaceLayout.assignments[kind]} widget={kind}>
+      {(["gainers","momentum"] as const).filter(showScanner).map(kind=><ScannerWorkspaceCard key={kind} slot={workspaceLayout.assignments[kind]} widget={kind}><ScanChartScope scanId={"screeners:" + kind}>
         <DashboardPanel hideHeader>
           <Stack direction="row" sx={{alignItems:"center",justifyContent:"space-between",gap:0.5,mb:0.5,minHeight:22}}>
             {kind==="momentum"?<Box component="h2" sx={{fontSize:"0.9rem",fontWeight:850,lineHeight:1.2,m:0}}>Momentum</Box>:gainerTabs}
@@ -811,17 +770,17 @@ export function LiveScreenersClient({ admin=false, verifiedLevels=false, singleS
           </Stack>
           {contents(kind,true)}
         </DashboardPanel>
-      </ScannerWorkspaceCard>)}
-      {showScanner("top-losers")&&<ScannerWorkspaceCard slot={workspaceLayout.assignments["top-losers"]} widget="top-losers"><DeclinesCard now={checkedAt} view={displayModes["top-losers"]} onViewChange={view=>setDisplayModes(previous=>({...previous,"top-losers":view}))} results={model?.declines}
+      </ScanChartScope></ScannerWorkspaceCard>)}
+      {showScanner("top-losers")&&<ScannerWorkspaceCard slot={workspaceLayout.assignments["top-losers"]} widget="top-losers"><ScanChartScope scanId="screeners:top-losers"><DeclinesCard now={checkedAt} view={displayModes["top-losers"]} onViewChange={view=>setDisplayModes(previous=>({...previous,"top-losers":view}))} results={model?.declines}
         notice={memberNotice??(model&&["disabled","closed","unavailable","universe_missing"].includes(model.status)?statusMessage(model):null)}
-        session={model?.session??null} haltByTicker={haltByTicker} onOpenChart={setChartRow}/></ScannerWorkspaceCard>}
-      {showScanner("high-drops")&&<ScannerWorkspaceCard slot={workspaceLayout.assignments["high-drops"]} widget="high-drops"><PremarketPullbacksCard now={checkedAt} view={displayModes["high-drops"]} onViewChange={view=>setDisplayModes(previous=>({...previous,"high-drops":view}))} rapid={model?.declines?.rapid} results={model?.premarketPullbacks}
-        notice={memberNotice??(model&&["disabled","closed","unavailable","universe_missing"].includes(model.status)?statusMessage(model):null)} haltByTicker={haltByTicker} onOpenChart={setChartRow}/></ScannerWorkspaceCard>}
-      {showScanner("market-events")&&<ScannerWorkspaceCard slot={workspaceLayout.assignments["market-events"]} widget="market-events"><ScreenerPressReleaseBoard data={marketEventsData} managedActiveHalts={activeHalts} haltSourceUnavailable={model?.activeHaltSourceUnavailable} onOpenChart={setChartRow}/></ScannerWorkspaceCard>}
+        session={model?.session??null} haltByTicker={haltByTicker} onOpenChart={setChartRow}/></ScanChartScope></ScannerWorkspaceCard>}
+      {showScanner("high-drops")&&<ScannerWorkspaceCard slot={workspaceLayout.assignments["high-drops"]} widget="high-drops"><ScanChartScope scanId="screeners:high-drops"><PremarketPullbacksCard now={checkedAt} view={displayModes["high-drops"]} onViewChange={view=>setDisplayModes(previous=>({...previous,"high-drops":view}))} rapid={model?.declines?.rapid} results={model?.premarketPullbacks}
+        notice={memberNotice??(model&&["disabled","closed","unavailable","universe_missing"].includes(model.status)?statusMessage(model):null)} haltByTicker={haltByTicker} onOpenChart={setChartRow}/></ScanChartScope></ScannerWorkspaceCard>}
+      {showScanner("market-events")&&<ScannerWorkspaceCard slot={workspaceLayout.assignments["market-events"]} widget="market-events"><ScanChartScope scanId="screeners:market-events"><ScreenerPressReleaseBoard data={marketEventsData} managedActiveHalts={activeHalts} haltSourceUnavailable={model?.activeHaltSourceUnavailable} onOpenChart={setChartRow}/></ScanChartScope></ScannerWorkspaceCard>}
       {!admin&&showScanner("breakouts")&&<ScannerWorkspaceCard slot={workspaceLayout.assignments.breakouts} widget="breakouts">
-        <ScannerBreakoutsCard rows={model?.breakouts??(model?[]:undefined)} now={checkedAt} notice={memberNotice}
+        <ScanChartScope scanId="screeners:breakouts"><ScannerBreakoutsCard rows={model?.breakouts??(model?[]:undefined)} now={checkedAt} notice={memberNotice}
           haltByTicker={haltByTicker} onOpenChart={row=>setChartRow({symbol:row.symbol,exchange:row.exchange,stock:row})}/>
-      </ScannerWorkspaceCard>}
+      </ScanChartScope></ScannerWorkspaceCard>}
       {!admin&&showScanner("ticker-workspace")&&<ScannerCompactChart slot={workspaceLayout.assignments["ticker-workspace"]} symbol={compactChartSymbol} selectedSymbol={pageTicker} keepMounted={!mobile&&draft!==null}/>}
       {!admin&&!mobile&&draft&&<ScannerLayoutHandles positions={draft} onChange={setDraft}/>}
     </Box></Box></ScannerNewsDrawerProvider>
@@ -832,13 +791,13 @@ export function LiveScreenersClient({ admin=false, verifiedLevels=false, singleS
     <Drawer anchor="right" open={fullScanner!==null} onClose={()=>setFullScanner(null)}
       slotProps={{paper:{role:"dialog","aria-modal":true,"aria-label":fullScanner?`${SCREEN_LABELS[fullScanner]} full view`:undefined,
         sx:{width:{xs:"100vw",md:"90vw",xl:"85vw"},maxWidth:"100vw"}}}}>
-      {fullScanner?<Stack sx={{height:"100dvh",minHeight:0}}>
+      {fullScanner?<ScanChartScope scanId={"screeners:" + fullScanner}><Stack sx={{height:"100dvh",minHeight:0}}>
         <Stack direction="row" sx={{alignItems:"center",justifyContent:"space-between",borderBottom:1,borderColor:"divider",px:2,py:1.25}}>
           <Typography component="h2" variant="h6" sx={{fontWeight:800}}>{SCREEN_LABELS[fullScanner]}</Typography>
           <Stack direction="row" sx={{alignItems:"center"}}>{viewSettings(fullScanner)}<IconButton aria-label="Close full scanner view" onClick={()=>setFullScanner(null)}><CloseRoundedIcon/></IconButton></Stack>
         </Stack>
         <Box sx={theme=>({...scannerScrollStyles(theme),minHeight:0,p:2})}>{fullScanner==="gainers"?gainerTabs:null}{contents(fullScanner)}</Box>
-      </Stack>:null}
+      </Stack></ScanChartScope>:null}
     </Drawer>
     <ScannerChartDrawer open={drawerOpen} temporary={Boolean(temporary)} defaultTimeframe={defaultTimeframe} verifiedLevels={verifiedLevels}
       layout={temporary?.layout??chartLayout} onLayoutChange={configureCharts} layoutReady={chartView.ready}

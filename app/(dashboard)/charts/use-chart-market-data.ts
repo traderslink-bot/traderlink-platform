@@ -5,7 +5,7 @@ import { useWorkspaceBrokerChart } from "./workspace-broker-chart-context";
 
 type Feature = "charts" | "scanners";
 type Source = Feature | "broker-charts";
-type Selection = { generation: string; ready: boolean; message?: string };
+type Selection = { generation: string; scope?: string; ready: boolean; message?: string };
 const initial: Selection = { generation: "", ready: false };
 type Store = { current: Selection; listeners: Set<() => void>; timer?: ReturnType<typeof setInterval>; pending?: AbortController; refresh: () => void };
 const stores = new Map<Source, Store>();
@@ -40,15 +40,16 @@ async function refresh(feature: Source, entry: Store) {
     const url = broker ? brokerChartBase + "/provider" : "/api/charts/provider?feature=" + feature;
     const response = await fetch(url, { cache: "no-store", credentials: "same-origin", signal: request.signal });
     if (!response.ok) {
-      if (!broker || ![401, 403].includes(response.status)) throw Error("selection_unavailable");
-      next = { ...initial, message: "Moomoo chart access unavailable." };
+      if (feature === "charts" || ![401, 403].includes(response.status)) throw Error("selection_unavailable");
+      next = { ...initial, message: broker ? "Moomoo chart access unavailable." : "Candles unavailable" };
     } else {
-      const payload = await response.json() as { generation: string | null };
+      const payload = await response.json() as { generation: string | null; scope?: unknown };
       if (broker && payload.generation === null) {
         next = { ...initial, message: "Connect Moomoo in Trading settings to load this chart." };
       } else {
         if (typeof payload.generation !== "string" || !/^[a-f0-9]{64}$/.test(payload.generation)) throw Error("invalid_selection");
-        next = { generation: payload.generation, ready: true };
+        next = { generation: payload.generation, ready: true,
+          ...(typeof payload.scope === "string" && /^[a-f0-9]{64}$/.test(payload.scope) ? { scope: payload.scope } : {}) };
       }
     }
   } catch {
@@ -57,7 +58,7 @@ async function refresh(feature: Source, entry: Store) {
     return;
   } finally { if (entry.pending === request) entry.pending = undefined; }
   if (request.signal.aborted || !entry.listeners.size) return;
-  if (entry.current.generation !== next.generation || entry.current.ready !== next.ready || entry.current.message !== next.message) {
+  if (entry.current.generation !== next.generation || entry.current.scope !== next.scope || entry.current.ready !== next.ready || entry.current.message !== next.message) {
     entry.current = next;
     for (const listener of entry.listeners) listener();
   }
@@ -77,18 +78,18 @@ function subscribe(feature: Source, listener: () => void) {
       clearInterval(entry.timer); entry.timer = undefined; entry.pending?.abort(); entry.pending = undefined;
       window.removeEventListener("focus", entry.refresh); window.removeEventListener("storage", entry.refresh);
       document.removeEventListener("visibilitychange", entry.refresh);
-      if (feature === "broker-charts") entry.current = initial;
+      if (feature !== "charts") entry.current = initial;
     }
   };
 }
-function useSourceSelection(feature: Source) {
-  const subscribeFeature = useCallback((listener: () => void) => subscribe(feature, listener), [feature]);
+function useSourceSelection(feature: Source, active = true) {
+  const subscribeFeature = useCallback((listener: () => void) => active ? subscribe(feature, listener) : () => {}, [active,feature]);
   return useSyncExternalStore(subscribeFeature, () => store(feature).current, () => initial);
 }
 export function useMarketDataSelection(feature: Feature) { return useSourceSelection(feature); }
 
-export function useChartMarketData() {
+export function useChartMarketData(feature: Feature = "charts", active = true) {
   const broker = useWorkspaceBrokerChart();
-  const selection = useSourceSelection(broker ? "broker-charts" : "charts");
+  const selection = useSourceSelection(broker ? "broker-charts" : feature,active);
   return { ...selection, broker, endpoints: broker ? brokerChartEndpoints : defaultChartEndpoints };
 }

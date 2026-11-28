@@ -25,6 +25,7 @@ if ((storePath && !isAbsolute(storePath)) || (rosterPath && (!storePath || !isAb
 }
 const store = storePath ? openCompanyRecordStore(storePath) : null;
 const snapshotPath = "/traderslink/v1/company/snapshots";
+const profileHistoryPath = "/traderslink/v1/company/profile-history";
 const secHeaders = { "User-Agent": "TradersLink company research support@traderslink.pro", Accept: "application/json" };
 
 // Leave headroom for other consumers of the Finnhub account.
@@ -105,9 +106,17 @@ async function readProvider(kind, key, fresh = false, background = false) {
   const maxEntries = background ? 32 : 128;
   const maxCacheBytes = background ? 16 * 1024 * 1024 : 64 * 1024 * 1024;
   let cached = cache.get(target);
-  if (!cached || (!cached.pending && (cached.expires <= now || (fresh && now - cached.started >= 1000)))) {
+  const usable = entry => entry && (entry.pending || (entry.expires > now && (!fresh || now - entry.started < 1000)));
+  if (!usable(cached)) {
+    const alternate = (background ? requests : backgroundRequests).get(target);
+    if (usable(alternate)) return alternate.operation;
     if (background && isFinnhub && !canRunBackground(lane)) return { status: 503, data: "{}" };
     const options = { headers, redirect: "error" };
+    let profileListing = null;
+    if (kind === "profile" && store) {
+      try { profileListing = store.activeProfileListing(key); }
+      catch { process.stderr.write("Company profile listing lookup unavailable\n"); }
+    }
     const upstream = isFinnhub ? fetchFinnhub(target, options) :
       fetchSec(target, options);
     const operation = upstream.then(async result => {
@@ -116,7 +125,12 @@ async function readProvider(kind, key, fresh = false, background = false) {
       const payload = await result.json();
       const data = JSON.stringify(payload);
       const bytes = Buffer.byteLength(data);
-      return bytes > 16 * 1024 * 1024 ? { status: 502, data: "{}", bytes: 2 } : { status: 200, data, bytes };
+      if (bytes > 16 * 1024 * 1024) return { status: 502, data: "{}", bytes: 2 };
+      if (kind === "profile" && store) {
+        try { store.recordProfileObservation(key, payload, Date.now(), fresh ? "scheduled" : "on-demand", profileListing); }
+        catch { process.stderr.write("Company profile history capture unavailable\n"); }
+      }
+      return { status: 200, data, bytes };
     }).catch(() => ({ status: 502, data: "{}", bytes: 2 }));
     cached = { expires: now + ttl * 1000, operation, bytes: 0, pending: true, started: now };
     const entry = cached;
@@ -173,6 +187,18 @@ function readSnapshots(url) {
   });
 }
 
+function readProfileHistory(url) {
+  const query = url.searchParams;
+  const symbol = query.get("symbol");
+  if (!symbol || !/^[A-Z][A-Z0-9.-]{0,15}$/.test(symbol) ||
+      [...query.keys()].some(key => !["symbol", "asOf", "revision", "limit"].includes(key) || query.getAll(key).length !== 1)) return null;
+  const numeric = Object.fromEntries([...query].filter(([key]) => key !== "symbol").map(([key, value]) =>
+    [key, /^\d+$/.test(value) ? Number(value) : NaN]));
+  if (Object.values(numeric).some(value => !Number.isSafeInteger(value)) ||
+      (numeric.limit !== undefined && (numeric.limit < 1 || numeric.limit > 100))) return null;
+  return store.readProfileHistory(symbol, numeric);
+}
+
 const server = createServer(async (request, response) => {
   response.setHeader("Cache-Control", "no-store");
   response.setHeader("Content-Type", "application/json");
@@ -182,11 +208,11 @@ const server = createServer(async (request, response) => {
   const profileAccess = pcAuthorization && timingSafeEqual(pcAuthorization, presented);
   if (!fullAccess && !profileAccess) return reply(401, "{}");
   const url = new URL(request.url ?? "/", "http://localhost");
-  if (url.pathname === snapshotPath && request.method === "GET") {
+  if ((url.pathname === snapshotPath || url.pathname === profileHistoryPath) && request.method === "GET") {
     if (!fullAccess) return reply(403, "{}");
     if (!store) return reply(404, "{}");
     try {
-      const snapshot = readSnapshots(url);
+      const snapshot = url.pathname === snapshotPath ? readSnapshots(url) : readProfileHistory(url);
       return snapshot ? reply(200, JSON.stringify(snapshot)) : reply(400, "{}");
     } catch { return reply(503, "{}"); }
   }

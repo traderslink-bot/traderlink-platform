@@ -53,7 +53,7 @@ it.each(["table","two-rows"] as const)("projects the authorized descriptors in %
   const dom = render(view);
   const labels = [...dom.querySelectorAll("thead th")].map(cell=>cell.textContent);
   const row = [...dom.querySelectorAll("tbody td")].map(cell=>cell.textContent);
-  expect(labels).toContain("Dollar vol");
+  expect(labels).toContain("$Vol");
   expect(labels).toContain("Market cap");
   expect(labels.slice(-columns.length)).toEqual(columns.map(column=>column.label));
   expect(row.slice(-columns.length)).toEqual(values);
@@ -112,7 +112,7 @@ it("renders exact saved-only volume details, including zero and unavailable valu
   const breakdown = {dayVolume:1_200_001,premarketVolume:null,regularVolume:1_200_001,postMarketVolume:0};
   const html = renderToStaticMarkup(<ScannerTickerDetails symbol="TEST" stock={undefined} volumeBreakdown={breakdown}/>);
   const dom = new DOMParser().parseFromString(html,"text/html");
-  expect([...dom.querySelectorAll("dt")].map(cell=>cell.textContent)).toEqual(["Day Vol","Pre Vol","Regular Vol","After-hours Vol"]);
+  expect([...dom.querySelectorAll("dt")].map(cell=>cell.textContent)).toEqual(["Vol","Pre Vol","Regular Vol","After-hours Vol"]);
   expect([...dom.querySelectorAll("dd")].map(cell=>cell.textContent)).toEqual(["1,200,001","—","1,200,001","0"]);
 });
 

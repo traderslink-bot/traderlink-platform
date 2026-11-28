@@ -1,9 +1,11 @@
 import { gatewayWireEnabled, gatewayWireUrl, gatewayWireQuery, decodeGatewayWire, GatewayWireFrames } from "../../market-data/transport/gateway-wire";
 import "server-only";
+import { hasMarketToolsDashboardReadAccess } from "@/src/modules/market-data/server/market-tools-dashboard-access";
 import { hasSharedChartDataAccess } from "@/src/modules/market-data/server/chart-dashboard-access";
 import { marketDataSelection } from "@/src/modules/market-data/server/provider-settings";
 import { readFile } from "node:fs/promises";
 import { requireTraderLinkPlatformRequestIdentity } from "@/src/modules/platform/server/authentication/require-platform-request-scope";
+import { miniChartHistory, miniChartWindow } from "./mini-chart-history";
 import { chartCatchUpWindow, chartHistoryPage, chartHistoryWindow } from "./chart-history";
 import type { Candle } from "./candles";
 import { chartSymbol } from "./candles";
@@ -18,8 +20,14 @@ export async function proxyAlpacaChart(request: Request, stream: boolean, intern
     const identity = requireTraderLinkPlatformRequestIdentity(request.headers);
     const local = identity.mode === "local_development" && process.env.NODE_ENV !== "production";
     const query = new URL(request.url).searchParams;
-    // Only the authorized Scanner indicator handler can select internal history.
-    if (!internalHistory && !hasSharedChartDataAccess(identity)) {
+    const mini = !internalHistory && (query.has("miniFrame") || query.has("mini"));
+    if (mini && (stream ? query.get("mini") !== "1" || [...query.keys()].some(key =>
+      !["symbol", "daily", "generation", "mini"].includes(key) || query.getAll(key).length !== 1) :
+      query.has("mini") || !query.has("miniFrame"))) {
+      return Response.json({ error: "invalid_history_range" }, { status: 400, headers: safeHeaders });
+    }
+    // Scanner previews use the scanner's dataset and admission.
+    if (!internalHistory && !(mini ? hasMarketToolsDashboardReadAccess(identity) : hasSharedChartDataAccess(identity))) {
       return Response.json({ error: "chart_access_denied" }, { status: 403, headers: safeHeaders });
     }
     if (!internalHistory && query.get("scannerIndicators") === "1") {
@@ -50,20 +58,23 @@ export async function proxyAlpacaChart(request: Request, stream: boolean, intern
       return Response.json({ error: "invalid_history_range" }, { status: 400, headers: safeHeaders });
     }
     let window: ReturnType<typeof chartHistoryWindow> | undefined;
+    let miniWindow: ReturnType<typeof miniChartWindow> | undefined;
+    if (mini && !stream) { try { miniWindow = miniChartWindow(query); }
+      catch { return Response.json({ error: "invalid_history_range" }, { status: 400, headers: safeHeaders }); } }
     if (paged) { try {
       if (from !== null && (daily || query.has("before") || query.has("recent"))) throw Error("invalid_history_range");
-      window = from === null ? chartHistoryWindow(query.get("before"), daily, Date.now(), query.get("recent") === "1") : chartCatchUpWindow(from);
+      window = miniWindow ?? (from === null ? chartHistoryWindow(query.get("before"), daily, Date.now(), query.get("recent") === "1") : chartCatchUpWindow(from));
     } catch { return Response.json({error:"invalid_history_range"},{status:400,headers:safeHeaders}); } }
-    const feature = internalHistory && query.get("scannerIndicators")==="1"?"scanners":"charts";
+    const feature = mini || internalHistory && query.get("scannerIndicators")==="1"?"scanners":"charts";
     const selection = marketDataSelection(feature);
     const selected = () => { const next=marketDataSelection(feature); return next.provider===selection.provider && next.revision===selection.revision; };
-    if (!matchesBrowserDataSession(query, feature, selection)) {
+    if (mini && !query.has("generation") || !matchesBrowserDataSession(query, feature, selection)) {
       return Response.json({error:"provider_changed"},{status:409,headers:safeHeaders});
     }
     if (archive && selection.provider !== "alpaca") return Response.json({ state: "miss" }, { headers: safeHeaders });
     if(selection.provider==="moomoo"){
       const {moomooChartResponse}=await import("@/src/modules/market-data/server/moomoo-chart-response");
-      const result = await moomooChartResponse(request,stream,symbol,daily,feature);
+      const result = await moomooChartResponse(request,stream,symbol,daily,feature,miniWindow);
       if (!selected()) { await result.body?.cancel(); return Response.json({ error: "provider_changed" }, { status: 409, headers: safeHeaders }); }
       if (!result.ok) {
         await result.body?.cancel();
@@ -71,7 +82,11 @@ export async function proxyAlpacaChart(request: Request, stream: boolean, intern
           {status:result.status===429?429:result.status===409?409:result.status===404&&overnight?404:503,headers:safeHeaders});
       }
       if (stream || internalHistory) return result;
-      return Response.json(browserChartHistory(await result.json()), { headers: safeHeaders });
+      const payload = browserChartHistory(await result.json());
+      return Response.json(miniWindow
+        ? miniChartHistory(payload.bars as Candle[], miniWindow, String(payload.basisDate), payload.complete !== false,
+          payload.corrections as import("./durable-trade-corrections").AppliedTradeCorrections | undefined)
+        : payload, { headers: safeHeaders });
     }
     const configured = process.env.TRADERLINK_ALPACA_GATEWAY_URL;
     let token = process.env.TRADERLINK_ALPACA_GATEWAY_TOKEN;
@@ -134,6 +149,12 @@ export async function proxyAlpacaChart(request: Request, stream: boolean, intern
       const raw=await upstream.json();
       const payload=wire?decodeGatewayWire(endpoint,raw) as Record<string,unknown>:raw;
       if(!selected())return Response.json({error:"provider_changed"},{status:409,headers:safeHeaders});
+      if (miniWindow) {
+        if (payload.symbol !== symbol || payload.feed !== "sip" || payload.adjustment !== "split" ||
+          typeof payload.basisDate !== "string" || typeof payload.complete !== "boolean") throw Error("incomplete_history");
+        const page = browserChartHistory(payload);
+        return Response.json(miniChartHistory(page.bars as Candle[],miniWindow,payload.basisDate,payload.complete),{headers:safeHeaders});
+      }
       if(paged&&window){
         if(payload.complete!==true||payload.adjustment!==(rawHistory?"raw":"split")||payload.feed!==(overnight?"boats":"sip")||!Array.isArray(payload.bars))throw Error("incomplete_history");
         const pageStart = payload.chartPageStart;
