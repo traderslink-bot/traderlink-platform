@@ -22,13 +22,14 @@ import { BreakoutStatus } from "./scanner-breakout-status";
 
 const shares = new Intl.NumberFormat("en-US",{notation:"compact",maximumFractionDigits:1});
 
-export function ScannerBreakoutsCard({ rows, now, notice, haltByTicker, onOpenChart }: {
-  rows?: readonly BreakoutRow[]; now:number; notice:string|null;
+export function ScannerBreakoutsCard({ rows, now, notice, haltByTicker, onOpenChart, resultsView }: {
+  rows?: readonly BreakoutRow[]; resultsView?: "table" | "chart"; now:number; notice:string|null;
   haltByTicker:ReadonlyMap<string,ScannerActiveHalt>; onOpenChart:(row:BreakoutRow)=>void;
 }) {
   const { selected } = useScannerVolumeColumns("breakouts");
   const volumes = ["dayVolume", ...selected] as const;
-  const [view,setView]=useState<ScannerView>("table");
+  const [localView,setView]=useState<ScannerView>("table");
+  const view = resultsView ?? localView;
   const {expanded, toggle}=useExpandedScannerCharts();
   const twoRows=view==="two-rows";
   const tools=(row:BreakoutRow)=><Stack component="span" direction="row" sx={{alignItems:"center",gap:0.65}}>
@@ -38,12 +39,12 @@ export function ScannerBreakoutsCard({ rows, now, notice, haltByTicker, onOpenCh
   return <DashboardPanel hideHeader>
     <Stack direction="row" sx={{alignItems:"center",justifyContent:"space-between",gap:0.5,mb:0.5}}>
       <Typography component="h2" variant="h2">Breakouts</Typography>
-      <ScannerViewSettings volumeCard="breakouts" label="Breakouts" view={view} onViewChange={setView}/>
+      <ScannerViewSettings viewLocked={Boolean(resultsView)} volumeCard="breakouts" label="Breakouts" view={view} onViewChange={setView}/>
     </Stack>
     {notice ? <Alert severity="info">{notice}</Alert> :
       !rows ? <Skeleton height={160}/> :
       rows.length===0 ? <Alert severity="info">No stocks currently qualify for this list.</Alert> :
-      (view==="cards"||view==="chart") ? <ScannerStockCards screen="breakouts" chartView={view==="chart"} rows={rows} now={now} renderHalt={halt} renderTools={tools}
+      (view==="cards"||view==="chart") ? <ScannerStockCards screen="breakouts" chartView={view==="chart"} standalone={Boolean(resultsView)} rows={rows} now={now} renderHalt={halt} renderTools={tools}
         renderSignal={row=><>PM high {price(row.breakoutLevel)} · <BreakoutStatus row={row} now={now}/></>}/> :
       <TableContainer sx={theme=>({...scannerScrollStyles(theme),maxHeight:420,containerType:"inline-size"})}>
         <Table size="small" stickyHeader aria-label="Breakouts" sx={{

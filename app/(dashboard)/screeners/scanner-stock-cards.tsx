@@ -84,15 +84,15 @@ export function useScannerVolumeColumns(screen?: ScannerCardScreen) {
   return { selected, toggle };
 }
 
-export function ScannerViewSettings({ label, view, onViewChange, volumeCard, marketEvents = false }: {
-  label: string; view: ScannerView; onViewChange: (view: ScannerView) => void; volumeCard?: ScannerCardScreen; marketEvents?: boolean;
+export function ScannerViewSettings({ label, view, onViewChange, volumeCard, marketEvents = false, viewLocked = false }: {
+  label: string; view: ScannerView; onViewChange: (view: ScannerView) => void; volumeCard?: ScannerCardScreen; marketEvents?: boolean; viewLocked?: boolean;
 }) {
   const { sections, update } = useTickerCardSections();
   const { selected, toggle } = useScannerVolumeColumns(volumeCard);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const id = useId();
   return <>
-    <Button size="small" variant="outlined" aria-label={`${label} view: ${scannerViews[view]}`} endIcon={<KeyboardArrowDownRounded fontSize="small"/>} aria-haspopup="dialog" aria-expanded={Boolean(anchor)} aria-controls={anchor ? id : undefined}
+    <Button size="small" variant="outlined" aria-label={viewLocked ? label + " result settings" : `${label} view: ${scannerViews[view]}`} endIcon={<KeyboardArrowDownRounded fontSize="small"/>} aria-haspopup="dialog" aria-expanded={Boolean(anchor)} aria-controls={anchor ? id : undefined}
       onClick={event => setAnchor(event.currentTarget)} sx={{
         color:"text.primary",borderColor:"divider",bgcolor:"background.paper",
         fontSize:"0.68rem",lineHeight:1.2,textTransform:"none",whiteSpace:"nowrap",
@@ -100,7 +100,7 @@ export function ScannerViewSettings({ label, view, onViewChange, volumeCard, mar
         "&:hover":{borderColor:"text.secondary",bgcolor:"action.hover"},
         "& .MuiButton-endIcon":{ml:0.4,mr:0},
       }}>
-      {scannerViews[view]}
+      {viewLocked ? "Settings" : scannerViews[view]}
     </Button>
     <Popover open={Boolean(anchor)} anchorEl={anchor} onClose={() => setAnchor(null)}
       anchorOrigin={{vertical:"bottom",horizontal:"right"}} transformOrigin={{vertical:"top",horizontal:"right"}}
@@ -109,13 +109,13 @@ export function ScannerViewSettings({ label, view, onViewChange, volumeCard, mar
         sx={{position:"absolute",top:10,right:10,width:32,height:32}}>
         <CloseRounded fontSize="small"/>
       </IconButton>
-      <Box role="group" aria-label="Display view" sx={{pr:4.5}}>
+      {!viewLocked && <Box role="group" aria-label="Display view" sx={{pr:4.5}}>
         {(Object.entries(scannerViews) as [ScannerView,string][]).filter(([value])=>!marketEvents||value==="table"||value==="chart").map(([value,text])=>
           <Button size="small" key={value} aria-pressed={view===value}
             onClick={()=>{onViewChange(value);if(value!=="cards")setAnchor(null);}} sx={{width:"100%",minHeight:32,justifyContent:"flex-start",textTransform:"none",bgcolor:view===value?"action.selected":undefined}}>
             {text}
           </Button>)}
-      </Box>
+      </Box>}
       {volumeCard && <Box role="group" aria-label="Session volume columns" sx={{borderTop:1,borderColor:"divider",mt:0.75,pt:0.75}}>
         <Typography variant="body2" sx={{fontWeight:700,px:0.5}}>Session volumes</Typography>
         {SCANNER_SESSION_VOLUME_COLUMNS.map(metric => <FormControlLabel key={metric} sx={{m:0,display:"flex"}}
@@ -123,7 +123,7 @@ export function ScannerViewSettings({ label, view, onViewChange, volumeCard, mar
             onChange={(_, checked) => toggle(metric, checked)}/>}/>)}
       </Box>}
       <Box sx={{borderTop:1,borderColor:"divider",mt:0.75,pt:0.75}}><ScanChartTimeframe/></Box>
-      {view==="cards"&&<Box role="group" aria-label="Ticker card sections" sx={{borderTop:1,borderColor:"divider",mt:0.75,pt:0.75}}>
+      {!viewLocked&&view==="cards"&&<Box role="group" aria-label="Ticker card sections" sx={{borderTop:1,borderColor:"divider",mt:0.75,pt:0.75}}>
       <Typography variant="body2" sx={{fontWeight:700,px:0.5}}>Card sections</Typography>
       {[...sections, ...SECTIONS.filter(section => !sections.includes(section))].map(section => {
         const position = sections.indexOf(section);
@@ -175,9 +175,10 @@ const stockCardLabels: Record<ScannerCardScreen,string> = {
   gainers:"Top Gainers", momentum:"Momentum", "top-losers":"Top Losers", "high-drops":"HOD Drops", breakouts:"Breakouts",
 };
 
-export function ScannerStockCards<Row extends ScannerCardRow>({ rows, screen, now, renderTools, renderHalt, renderSignal, chartView = false }: {
+export function ScannerStockCards<Row extends ScannerCardRow>({ rows, screen, now, renderTools, renderHalt, renderSignal, chartView = false, standalone = false }: {
   rows: readonly Row[];
   chartView?: boolean;
+  standalone?: boolean;
   screen: ScannerCardScreen;
   now: number;
   renderSignal?: (row: Row) => ReactNode;
@@ -209,7 +210,7 @@ export function ScannerStockCards<Row extends ScannerCardRow>({ rows, screen, no
     return ()=>observer.disconnect();
   },[hasMore,limit,rows.length]);
   return <Box role="list" aria-label={stockCardLabels[screen] + (chartView ? " charts" : " stock cards")}
-    sx={theme=>({...scannerScrollStyles(theme),minWidth:0,minHeight:0,maxHeight:420,overflowX:"hidden",flex:"1 1 auto"})}>
+    sx={theme=>({...scannerScrollStyles(theme),minWidth:0,minHeight:0,maxHeight:standalone?"none":420,overflowX:"hidden",flex:"1 1 auto"})}>
     {(inDrawer?rows.slice(0,limit):rows).map(row => {
       const live = isLiveRow(row) ? row : null;
       const hod = isHodRow(row) ? row : null;
@@ -247,7 +248,7 @@ export function ScannerStockCards<Row extends ScannerCardRow>({ rows, screen, no
           {momentumSignalText(live)}
         </Typography>}
         {renderSignal&&<Typography sx={{fontSize:"0.7rem",mt:0.4}}>{renderSignal(row)}</Typography>}
-        {displayedSections.map(section => section === "chart" ? <Box key={section} sx={{position:"sticky",top:0,zIndex:1,bgcolor:"background.paper"}}><ScannerPresetMiniChart symbol={row.symbol} emphasized={chartView} headerTimeframe/></Box> : section === "stats" ? <Box key={section} component="dl" aria-label="Stats"
+        {displayedSections.map(section => section === "chart" ? <Box key={section} sx={{position:standalone?"relative":"sticky",top:0,zIndex:1,bgcolor:"background.paper"}}><ScannerPresetMiniChart symbol={row.symbol} emphasized={chartView} headerTimeframe/></Box> : section === "stats" ? <Box key={section} component="dl" aria-label="Stats"
           sx={{m:0,mt:0.65,display:"grid",gridTemplateColumns:"repeat(4,minmax(0,1fr))",gap:0.55,fontVariantNumeric:"tabular-nums"}}>
           {(chartView ? [...stats, ...presetChartMetrics(screen, live)] : stats).map(([label,value]) => <Reading key={label} label={label} value={value}
             title={label==="T/O"?scannerFloatTurnoverTitle(mainVolume):undefined}/>)}

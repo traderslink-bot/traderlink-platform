@@ -1,5 +1,21 @@
 # TradersLink Market Scanner Progress
 
+## Main Scanner results — November 29, 2026
+
+The main `/scanner` results use the available width in Table and Chart. Each
+preset table and custom scan can expand charts inline. Market Events uses
+columns for press releases and active halts. Applied custom rules add their
+own measurements in both views, including readings from other branches of an
+OR, available zeros, and explicit unavailable readings.
+
+Chromium replay with stored nano- and micro-cap candles verified all six
+presets at 1440px and 390px. It covered view switching, table width, chart
+expansion and collapse, and a rendered candle canvas. The combined 53-test
+check covered filter-specific columns, numeric OR values and data gaps, and
+saved PR and halt reactions through Apply, Save and reopening. The replay
+used fixture scan signals and halt events. It did not test today's live
+market, a physical phone, or production.
+
 ## Status
 
 Planned on 2026-08-22 at the owner's direction. The owner asked to build the

@@ -29,7 +29,6 @@ import type { ChartTimeframe } from "@/src/modules/scanner/alpaca/candles";
 import { MarketChart } from "../charts/market-chart";
 import { ScannerNewsDrawerProvider } from "../screeners/scanner-news-drawer-context";
 import { ScanChartScope, ScanChartTimeframe, defaultResultTimeframe } from "../screeners/scanner-result-chart-controls";
-import { CustomCardChartControl, useCustomCardChart } from "./custom-card-chart-control";
 import { CustomScanResults } from "./custom-scan-results";
 import { ShareSavedScan } from "./share-saved-scan";
 import { ScannerInlineMatch, ScannerStudyReadings } from "./scanner-match-chart";
@@ -252,9 +251,8 @@ export function CustomScannersClient({ returnScope, addToWatchlist, verifiedLeve
 }) {
   const [draft,setDraft] = useState<DraftState>({ rules:[], match:"all", groups:[], sort:EMPTY_SCAN.sort });
   const [choice,setChoice] = useState(initialChoice);
-  const [cardChart,setCardChart] = useCustomCardChart(returnScope+":"+choice);
   const [ticker,setTicker] = useState<string>();
-  const [resultView, setResultView] = useState<"table" | "cards" | "two-rows" | "chart">();
+  const [view, setResultView] = useState<"table" | "chart">("table");
   const [pageChartTimeframe, setPageChartTimeframe] = useState<ChartTimeframe>();
   const [chartDrawer, setChartDrawer] = useState<{ symbol: string; timeframe?: ChartTimeframe }>();
   const [chartDrawerOpen, setChartDrawerOpen] = useState(false);
@@ -354,7 +352,6 @@ export function CustomScannersClient({ returnScope, addToWatchlist, verifiedLeve
   }, [returnKey, filterLayoutKey, initialChoice]);
   const { definition,error } = useMemo(()=>parseDraft(draft),[draft]);
   const actualSort = draft.sort;
-  const view = resultView ?? (compact ? "cards" : "table");
   const openFilters = () => setOpenFilterPanel(effectiveFilterLayout);
   const resetFilters = (keepOpen: boolean) => {
     setDraft(toDraft(original ? starterDefinition(choice) ?? EMPTY_SCAN : applied));
@@ -738,16 +735,13 @@ export function CustomScannersClient({ returnScope, addToWatchlist, verifiedLeve
       <Button variant={filters && filterLayout === "side" ? "contained" : "outlined"} color="inherit" size="small"
         aria-expanded={filters && filterLayout === "side"} onClick={() => changeFilterLayout("side")}>Side card</Button>
     </Stack>}
-    {!original && <>
     <TextField select size="small" label="View" value={view}
       onChange={event => setResultView(event.target.value as typeof view)} sx={{ width: 110 }}>
       <MenuItem value="table">Table</MenuItem>
-      <MenuItem value="cards">Cards</MenuItem>
-      <MenuItem value="two-rows">Two rows</MenuItem>
       <MenuItem value="chart">Chart</MenuItem>
     </TextField>
+    {!original && <>
     <ScanChartTimeframe/>
-    {view==="cards" && <CustomCardChartControl value={cardChart} onChange={setCardChart}/>}
     {chartDrawer && !chartDrawerOpen && <IconButton title="Reopen chart drawer" aria-label="Reopen chart drawer"
       onClick={() => { setMatchReference(undefined); setChartDrawerOpen(true); }}>
       <CandlestickChartOutlined fontSize="small" />
@@ -827,12 +821,12 @@ export function CustomScannersClient({ returnScope, addToWatchlist, verifiedLeve
   </>;
   return <ScanChartScope scanId={"custom:"+returnScope+":"+choice} initialFrame={defaultResultTimeframe(shownDefinition)}>
     <DashboardPanel action={toolbar} title="Scanner">
-      <Stack spacing={1}>
+      <Stack spacing={1} sx={{width:"100%",minWidth:0}}>
         {filters && effectiveFilterLayout === "top" && <Box component="section" aria-label="Scan filters"
           sx={{ display: { xs: "none", md: "block" }, border: 1, borderColor: "divider" }}>
           {filterPanel}
         </Box>}
-        {original ? <OriginalScannerResults key={original.widget} singleScanner={original.widget} verifiedLevels={verifiedLevels} /> : <>
+        {original ? <OriginalScannerResults key={original.widget} singleScanner={original.widget} resultsView={view} verifiedLevels={verifiedLevels} /> : <>
         {!filters && error && <Alert severity="warning">{error}</Alert>}
         {newsError && <Alert severity="warning" onClose={() => setNewsError(false)}>This press release is unavailable.</Alert>}
         {bookError && <Alert severity="warning" action={
@@ -849,7 +843,7 @@ export function CustomScannersClient({ returnScope, addToWatchlist, verifiedLeve
           {results.error ? results.error + " " : "Waiting for the new scan. "}Showing the previous results.
         </Alert>}
         <ScannerNewsDrawerProvider onOpen={item => void openNews(item.id)}>
-          <CustomScanResults key={choice} cardChart={cardChart} definition={shownDefinition} result={results.values.main} error={results.showPrevious ? "" : results.error}
+          <CustomScanResults key={choice} standalone definition={shownDefinition} result={results.values.main} error={results.showPrevious ? "" : results.error}
             mode={view}
             page={shown?.page ?? page} onPage={results.showPrevious ? undefined : setPage}
             onChart={target => {

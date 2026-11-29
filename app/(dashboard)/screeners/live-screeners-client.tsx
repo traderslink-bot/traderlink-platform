@@ -179,7 +179,7 @@ function MomentumSignalRow({row,colSpan,leftOffset}:{row:LiveScannerRow;colSpan:
   </TableCell></TableRow>;
 }
 
-function CompactStockTable({ rows,screen,onOpenChart,haltByTicker,compactDesktop=false,twoRows=false }: { rows: readonly LiveScannerRow[]; screen: ScannerKind; onOpenChart:(row:LiveScannerRow)=>void; haltByTicker:ReadonlyMap<string,ScannerActiveHalt>; compactDesktop?:boolean; twoRows?:boolean }) {
+function CompactStockTable({ rows,screen,onOpenChart,haltByTicker,compactDesktop=false,twoRows=false,standalone=false }: { rows: readonly LiveScannerRow[]; screen: ScannerKind; onOpenChart:(row:LiveScannerRow)=>void; haltByTicker:ReadonlyMap<string,ScannerActiveHalt>; compactDesktop?:boolean; twoRows?:boolean; standalone?:boolean }) {
   const allowAdd=useSideCardChartControls();
   const {expanded: expandedSymbols, toggle}=useExpandedScannerCharts();
   const movement=usePriceMovement(rows);
@@ -209,7 +209,7 @@ function CompactStockTable({ rows,screen,onOpenChart,haltByTicker,compactDesktop
             <TableCell sx={{color:scannerGainColor(row.sessionGain)}}>{value(row.sessionGain,"%")}</TableCell>
             {volumeCells(row)}<TableCell>{floatValue(row.float)}</TableCell>
             <TableCell>{traded}</TableCell><TableCell>{scannerRelativeVolume(row.relativeVolume)}</TableCell>
-            <TableCell sx={{color:scannerGainColor(row.offHighPercent)}}>{value(row.offHighPercent,"%")}</TableCell><TableCell>{"$"+priceValue(row.dayLow)}</TableCell>
+            <TableCell sx={{color:standalone?undefined:scannerGainColor(row.offHighPercent)}}>{standalone ? "$"+priceValue(row.dayHigh) : value(row.offHighPercent,"%")}</TableCell><TableCell>{"$"+priceValue(row.dayLow)}</TableCell>
           </>:<>
             <TableCell sx={{color:scannerGainColor(row.sessionGain)}}>{value(row.sessionGain,"%")}</TableCell>{showPostGain && <TableCell sx={{color:scannerGainColor(row.postMarketGain)}}>{value(row.postMarketGain,"%")}</TableCell>}{volumeCells(row)}<TableCell sx={{color:scannerGainColor(row.activity.oneMinuteGain)}}>{scannerPercent(row.activity.oneMinuteGain)}</TableCell>
             <TableCell sx={{color:scannerGainColor(row.activity.fiveMinuteGain)}}>{scannerPercent(row.activity.fiveMinuteGain)}</TableCell>
@@ -231,7 +231,7 @@ function CompactStockTable({ rows,screen,onOpenChart,haltByTicker,compactDesktop
   </TableContainer>;
 }
 
-function Results({ results,screen,onOpenChart,haltByTicker }: { results: LiveScreenResults; screen: ScannerKind; onOpenChart:(row:LiveScannerRow)=>void; haltByTicker:ReadonlyMap<string,ScannerActiveHalt> }) {
+function Results({ results,screen,onOpenChart,haltByTicker,standalone=false }: { results: LiveScreenResults; screen: ScannerKind; onOpenChart:(row:LiveScannerRow)=>void; haltByTicker:ReadonlyMap<string,ScannerActiveHalt>; standalone?:boolean }) {
   const allowAdd=useSideCardChartControls();
   const {expanded: expandedDesktopSymbols, toggle: toggleDesktopChart}=useExpandedScannerCharts();
   const movement=usePriceMovement(results.rows);
@@ -265,7 +265,7 @@ function Results({ results,screen,onOpenChart,haltByTicker }: { results: LiveScr
         <TableCell sx={{color:scannerGainColor(row.sessionGain)}}>${priceValue(row.price)}</TableCell><TableCell sx={{ color:scannerGainColor(row.sessionGain),fontWeight:750 }}>{value(row.sessionGain,"%")}</TableCell>
         {volumeCells(row)}<TableCell>{floatValue(row.float)}</TableCell>
         <TableCell>{formatScannerFloatTurnover(row,mainVolume)}</TableCell><TableCell>{scannerRelativeVolume(row.relativeVolume)}</TableCell>
-        <TableCell sx={{color:scannerGainColor(row.offHighPercent)}}>{value(row.offHighPercent,"%")}</TableCell><TableCell>{"$"+priceValue(row.dayLow)}</TableCell><TableCell><ScannerCountryFlag country={row.country}/></TableCell>
+        <TableCell sx={{color:standalone?undefined:scannerGainColor(row.offHighPercent)}}>{standalone ? "$"+priceValue(row.dayHigh) : value(row.offHighPercent,"%")}</TableCell><TableCell>{"$"+priceValue(row.dayLow)}</TableCell><TableCell><ScannerCountryFlag country={row.country}/></TableCell>
       </TableRow>
         {expandedDesktopSymbols.has(row.symbol)&&<ScannerExpandedChartRow symbol={row.symbol} columns={volumes.length+10}/>}
       </Fragment>)}</TableBody></Table>:<Table stickyHeader size="small" sx={desktopTableSx}><TableHead><TableRow>
@@ -292,13 +292,13 @@ function Results({ results,screen,onOpenChart,haltByTicker }: { results: LiveScr
         {expanded?<ScannerExpandedChartRow symbol={row.symbol} columns={momentumColumnCount}/>:null}
       </Fragment>})}</TableBody></Table>}
     </TableContainer>
-    <Box sx={{ display:{ xs:"block",md:"none" },mb:-2,mx:-2 }}><CompactStockTable haltByTicker={haltByTicker} onOpenChart={onOpenChart} rows={results.rows} screen={screen}/></Box>
+    <Box sx={{ display:{ xs:"block",md:"none" },mb:standalone?0:-2,mx:standalone?0:-2 }}><CompactStockTable standalone={standalone} haltByTicker={haltByTicker} onOpenChart={onOpenChart} rows={results.rows} screen={screen}/></Box>
   </>;
 }
 
-function ScannerResultView({ results,screen,onOpenChart,haltByTicker,now,compactDesktop=false,displayMode="table" }: { results: LiveScreenResults | undefined; screen: ScannerKind; onOpenChart:(row:LiveScannerRow)=>void; haltByTicker:ReadonlyMap<string,ScannerActiveHalt>; now:number; compactDesktop?:boolean; displayMode?:ScannerView }) {
+function ScannerResultView({ results,screen,onOpenChart,haltByTicker,now,compactDesktop=false,displayMode="table",standalone=false }: { results: LiveScreenResults | undefined; screen: ScannerKind; onOpenChart:(row:LiveScannerRow)=>void; haltByTicker:ReadonlyMap<string,ScannerActiveHalt>; now:number; compactDesktop?:boolean; displayMode?:ScannerView; standalone?:boolean }) {
   if (!results) return <Skeleton height={440} variant="rounded"/>;
-  if(displayMode==="cards"||displayMode==="chart")return results.rows.length?<ScannerStockCards rows={results.rows} screen={screen} now={now} chartView={displayMode==="chart"}
+  if(displayMode==="cards"||displayMode==="chart")return results.rows.length?<ScannerStockCards rows={results.rows} screen={screen} now={now} chartView={displayMode==="chart"} standalone={standalone}
     renderHalt={symbol=><ScreenerHaltIndicator halt={haltByTicker.get(symbol)}/>}
     renderTools={row=><Box sx={{display:"flex",alignItems:"center",gap:0.65,flexShrink:0}}>
       <ChartButton row={row} onOpenChart={onOpenChart}/><NewsLinks row={row}/>
@@ -307,7 +307,7 @@ function ScannerResultView({ results,screen,onOpenChart,haltByTicker,now,compact
     :<Alert severity="info">No stocks currently qualify for this list.</Alert>;
   if(compactDesktop)return results.rows.length?<CompactStockTable compactDesktop haltByTicker={haltByTicker} rows={results.rows} screen={screen} onOpenChart={onOpenChart}/>
     :<Alert severity="info">No stocks currently qualify for this list.</Alert>;
-  return <Results haltByTicker={haltByTicker} onOpenChart={onOpenChart} results={results} screen={screen}/>;
+  return <Results standalone={standalone} haltByTicker={haltByTicker} onOpenChart={onOpenChart} results={results} screen={screen}/>;
 }
 
 function ScannerContents(props: Parameters<typeof ScannerResultView>[0]) {
@@ -490,10 +490,11 @@ const ScannerPageSurface = memo(function ScannerPageSurface({ children }: {
   return children;
 }, (_, next) => next.covered);
 
-export function LiveScreenersClient({ admin=false, verifiedLevels=false, singleScanner }: {
+export function LiveScreenersClient({ admin=false, verifiedLevels=false, singleScanner, resultsView }: {
   admin?: boolean;
   verifiedLevels?: boolean;
   singleScanner?: Exclude<MobileScannerTab, "ticker-workspace">;
+  resultsView?: "table" | "chart";
 }) {
   const workspaceLayout=DEFAULT_SCANNER_WORKSPACE_LAYOUT;
   const [stored,setStored]=useState<{active:string;layouts:NamedLayout[]}>({active:"",layouts:[]});
@@ -652,14 +653,14 @@ export function LiveScreenersClient({ admin=false, verifiedLevels=false, singleS
   const gainerTabs=<Stack direction="row" sx={{alignItems:"center",gap:0.4,minWidth:0}}><Typography component="h2" data-gainer-title sx={{fontSize:"0.9rem",fontWeight:850,lineHeight:1.2}}>{gainerTitle}</Typography><Tooltip title={GAINERS_EXPLANATION}>
     <IconButton aria-label="Explain Top Gainers" size="small" sx={{p:0.2}}><InfoOutlinedIcon sx={{fontSize:15}}/></IconButton>
   </Tooltip></Stack>;
-  const viewSettings=(kind:ScannerKind)=><ScannerViewSettings label={SCREEN_LABELS[kind]} volumeCard={kind} view={displayModes[kind]}
+  const viewSettings=(kind:ScannerKind)=><ScannerViewSettings viewLocked={Boolean(resultsView)} label={SCREEN_LABELS[kind]} volumeCard={kind} view={displayModes[kind]}
     onViewChange={view=>setDisplayModes(previous=>({...previous,[kind]:view}))}/>;
   const contents=(kind:ScannerKind,compactDesktop=false,inWorkspace=false)=><>
     {memberNotice?<Alert severity={memberNotice===SCANNER_UNAVAILABLE_MESSAGE?"warning":"info"}>{memberNotice}</Alert>
       :kind==="gainers"&&gainerView==="post_market"&&model&&model.session!=="after_hours"
       ?<Typography color="text.secondary">{admin?"Post-market readings begin after the regular session closes.":SCANNER_UNAVAILABLE_MESSAGE}</Typography>
       :<>
-        <ScannerContents now={checkedAt} displayMode={displayModes[kind]} compactDesktop={compactDesktop} haltByTicker={haltByTicker} onOpenChart={row=>setChartRow({...row,showDetails:inWorkspace||kind==="gainers"})} results={resultsFor(kind)} screen={kind}/></>}
+        <ScannerContents now={checkedAt} displayMode={inWorkspace ? displayModes[kind] : resultsView ?? displayModes[kind]} standalone={!inWorkspace && Boolean(resultsView)} compactDesktop={compactDesktop} haltByTicker={haltByTicker} onOpenChart={row=>setChartRow({...row,showDetails:inWorkspace||kind==="gainers"})} results={resultsFor(kind)} screen={kind}/></>}
   </>;
   const workspaceScreeners=<SideCardChartControls value={true}><ScannerNewsDrawerProvider onOpen={item=>{
     const stock=[...(selectedGainers?.rows??[]),...momentumStocks,
@@ -755,31 +756,32 @@ export function LiveScreenersClient({ admin=false, verifiedLevels=false, singleS
       ...positionStyles,
       ...(singleScanner && {gridTemplateAreas: "none", gridTemplateColumns: "minmax(0, 1fr)",
         gridTemplateRows: "none", height: "auto", "& > [data-scanner-workspace-card]": {
-          gridArea: "auto", height: { xs: 380, md: 570 },
+          gridArea: "auto", height: resultsView ? "auto" : { xs: 380, md: 570 },
         }}),
+      ...(resultsView && {width:"100%", gap:0.75}),
       '& .MuiTypography-h2':{ color:"text.primary",fontSize:"0.9rem",fontWeight:850,lineHeight:1.2 },
     }}>
-      {(["gainers","momentum"] as const).filter(showScanner).map(kind=><ScannerWorkspaceCard key={kind} slot={workspaceLayout.assignments[kind]} widget={kind}><ScanChartScope scanId={"screeners:" + kind}>
+      {(["gainers","momentum"] as const).filter(showScanner).map(kind=><ScannerWorkspaceCard standalone={Boolean(resultsView)} key={kind} slot={workspaceLayout.assignments[kind]} widget={kind}><ScanChartScope scanId={"screeners:" + kind}>
         <DashboardPanel hideHeader>
           <Stack direction="row" sx={{alignItems:"center",justifyContent:"space-between",gap:0.5,mb:0.5,minHeight:22}}>
             {kind==="momentum"?<Box component="h2" sx={{fontSize:"0.9rem",fontWeight:850,lineHeight:1.2,m:0}}>Momentum</Box>:gainerTabs}
             <Stack direction="row" spacing={0.5} sx={{alignItems:"center",flexShrink:0}}>
           {viewSettings(kind)}
           {admin&&resultsFor(kind)?<Chip label={`${resultsFor(kind)!.total}`} size="small" aria-label={`${resultsFor(kind)!.total} qualifying`}/>:null}
-          <IconButton size="small" sx={{p:0.25}} aria-label={`Open ${SCREEN_LABELS[kind]} full view`} title={`Open ${SCREEN_LABELS[kind]} full view`} onClick={()=>setFullScanner(kind)}><OpenInFullRoundedIcon sx={{fontSize:18}}/></IconButton>
+          {!resultsView && <IconButton size="small" sx={{p:0.25}} aria-label={`Open ${SCREEN_LABELS[kind]} full view`} title={`Open ${SCREEN_LABELS[kind]} full view`} onClick={()=>setFullScanner(kind)}><OpenInFullRoundedIcon sx={{fontSize:18}}/></IconButton>}
             </Stack>
           </Stack>
-          {contents(kind,true)}
+          {contents(kind,!resultsView)}
         </DashboardPanel>
       </ScanChartScope></ScannerWorkspaceCard>)}
-      {showScanner("top-losers")&&<ScannerWorkspaceCard slot={workspaceLayout.assignments["top-losers"]} widget="top-losers"><ScanChartScope scanId="screeners:top-losers"><DeclinesCard now={checkedAt} view={displayModes["top-losers"]} onViewChange={view=>setDisplayModes(previous=>({...previous,"top-losers":view}))} results={model?.declines}
+      {showScanner("top-losers")&&<ScannerWorkspaceCard standalone={Boolean(resultsView)} slot={workspaceLayout.assignments["top-losers"]} widget="top-losers"><ScanChartScope scanId="screeners:top-losers"><DeclinesCard now={checkedAt} standalone={Boolean(resultsView)} view={resultsView ?? displayModes["top-losers"]} onViewChange={view=>setDisplayModes(previous=>({...previous,"top-losers":view}))} results={model?.declines}
         notice={memberNotice??(model&&["disabled","closed","unavailable","universe_missing"].includes(model.status)?statusMessage(model):null)}
         session={model?.session??null} haltByTicker={haltByTicker} onOpenChart={setChartRow}/></ScanChartScope></ScannerWorkspaceCard>}
-      {showScanner("high-drops")&&<ScannerWorkspaceCard slot={workspaceLayout.assignments["high-drops"]} widget="high-drops"><ScanChartScope scanId="screeners:high-drops"><PremarketPullbacksCard now={checkedAt} view={displayModes["high-drops"]} onViewChange={view=>setDisplayModes(previous=>({...previous,"high-drops":view}))} rapid={model?.declines?.rapid} results={model?.premarketPullbacks}
+      {showScanner("high-drops")&&<ScannerWorkspaceCard standalone={Boolean(resultsView)} slot={workspaceLayout.assignments["high-drops"]} widget="high-drops"><ScanChartScope scanId="screeners:high-drops"><PremarketPullbacksCard now={checkedAt} standalone={Boolean(resultsView)} view={resultsView ?? displayModes["high-drops"]} onViewChange={view=>setDisplayModes(previous=>({...previous,"high-drops":view}))} rapid={model?.declines?.rapid} results={model?.premarketPullbacks}
         notice={memberNotice??(model&&["disabled","closed","unavailable","universe_missing"].includes(model.status)?statusMessage(model):null)} haltByTicker={haltByTicker} onOpenChart={setChartRow}/></ScanChartScope></ScannerWorkspaceCard>}
-      {showScanner("market-events")&&<ScannerWorkspaceCard slot={workspaceLayout.assignments["market-events"]} widget="market-events"><ScanChartScope scanId="screeners:market-events"><ScreenerPressReleaseBoard data={marketEventsData} managedActiveHalts={activeHalts} haltSourceUnavailable={model?.activeHaltSourceUnavailable} onOpenChart={setChartRow}/></ScanChartScope></ScannerWorkspaceCard>}
-      {!admin&&showScanner("breakouts")&&<ScannerWorkspaceCard slot={workspaceLayout.assignments.breakouts} widget="breakouts">
-        <ScanChartScope scanId="screeners:breakouts"><ScannerBreakoutsCard rows={model?.breakouts??(model?[]:undefined)} now={checkedAt} notice={memberNotice}
+      {showScanner("market-events")&&<ScannerWorkspaceCard standalone={Boolean(resultsView)} slot={workspaceLayout.assignments["market-events"]} widget="market-events"><ScanChartScope scanId="screeners:market-events"><ScreenerPressReleaseBoard standalone={Boolean(resultsView)} view={resultsView} data={marketEventsData} managedActiveHalts={activeHalts} haltSourceUnavailable={model?.activeHaltSourceUnavailable} onOpenChart={setChartRow}/></ScanChartScope></ScannerWorkspaceCard>}
+      {!admin&&showScanner("breakouts")&&<ScannerWorkspaceCard standalone={Boolean(resultsView)} slot={workspaceLayout.assignments.breakouts} widget="breakouts">
+        <ScanChartScope scanId="screeners:breakouts"><ScannerBreakoutsCard resultsView={resultsView} rows={model?.breakouts??(model?[]:undefined)} now={checkedAt} notice={memberNotice}
           haltByTicker={haltByTicker} onOpenChart={row=>setChartRow({symbol:row.symbol,exchange:row.exchange,stock:row})}/>
       </ScanChartScope></ScannerWorkspaceCard>}
       {!admin&&showScanner("ticker-workspace")&&<ScannerCompactChart slot={workspaceLayout.assignments["ticker-workspace"]} symbol={compactChartSymbol} selectedSymbol={pageTicker} keepMounted={!mobile&&draft!==null}/>}

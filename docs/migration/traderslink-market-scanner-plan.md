@@ -17,6 +17,19 @@ experiences. The future public Scanner home and My Scanners collection must be
 designed as separate pages before their routes, sharing model or ratings are
 implemented. Links AI is explicitly out of scope for this work.
 
+## Main Scanner results
+
+The main `/scanner` page uses the available width in Table and Chart. Each
+table result opens its own inline chart. Both views use the same scan result.
+The six live presets use columns suited to their results. Market Events shows
+press releases and active halts with their own columns. Custom scans start
+with ticker, price, change, volume, dollar volume, float and market cap. The
+applied rules and sort add their readings, with the timeframe, study length,
+event window or reference in the header when needed. The result shows an
+available reading even when a different branch of an OR qualifies the ticker.
+Coverage and Why it matched retain the rule outcomes. Trading Workspace has
+its own presentation and uses the same Scanner data.
+
 ## First visual slice
 
 The current `/scanner` route is a testing foundation with a growing

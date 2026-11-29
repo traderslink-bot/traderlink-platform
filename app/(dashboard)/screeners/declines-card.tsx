@@ -85,22 +85,22 @@ function TopLosersTable({rows,full,twoRows,onOpenChart,haltByTicker}:{rows:reado
   </TableContainer>;
 }
 
-export function DeclinesCard({results,view="table",onViewChange,now=0,notice,session,onOpenChart,haltByTicker=new Map()}:{view?:ScannerView;onViewChange?:(view:ScannerView)=>void;now?:number;results:DeclineResults|undefined;notice:string|null;session:ScannerSession|null;onOpenChart:(row:DeclineRow)=>void;haltByTicker?:ReadonlyMap<string,ScannerActiveHalt>}){
+export function DeclinesCard({results,view="table",standalone=false,onViewChange,now=0,notice,session,onOpenChart,haltByTicker=new Map()}:{view?:ScannerView;standalone?:boolean;onViewChange?:(view:ScannerView)=>void;now?:number;results:DeclineResults|undefined;notice:string|null;session:ScannerSession|null;onOpenChart:(row:DeclineRow)=>void;haltByTicker?:ReadonlyMap<string,ScannerActiveHalt>}){
   const [full,setFull]=useState(false);
-  const viewSettings=onViewChange&&<ScannerViewSettings volumeCard="top-losers" label="Top Losers" view={view} onViewChange={onViewChange}/>;
+  const viewSettings=onViewChange&&<ScannerViewSettings viewLocked={standalone} volumeCard="top-losers" label="Top Losers" view={view} onViewChange={onViewChange}/>;
   const losersTitle=session==="after_hours"?"Top Losers Post Market":"Top Losers";
   const title=<Stack direction="row" sx={{alignItems:"flex-start",gap:0.6,minWidth:0}}><Typography component="h2" variant="h2">{losersTitle}</Typography>
     <Tooltip title="Top Losers during premarket and regular hours are calculated from yesterday’s regular-session close. During post-market, they are calculated from today’s regular-session close."><IconButton aria-label="Explain Top Losers" size="small" sx={{p:0.2}}><InfoOutlinedIcon sx={{fontSize:15}}/></IconButton></Tooltip>
   </Stack>;
   const contents=(wide:boolean)=><Stack spacing={1}>
     {results&&!results.controls.enabled?<Alert severity="info">Disabled</Alert>:notice?<Alert severity="info">{notice}</Alert>
-      :!results?<Skeleton height={260}/>:(view==="cards"||view==="chart")&&results.losers.length?<ScannerStockCards screen="top-losers" chartView={view==="chart"} rows={results.losers} now={now}
+      :!results?<Skeleton height={260}/>:(view==="cards"||view==="chart")&&results.losers.length?<ScannerStockCards screen="top-losers" chartView={view==="chart"} standalone={standalone} rows={results.losers} now={now}
         renderHalt={symbol=><ScreenerHaltIndicator halt={haltByTicker.get(symbol)}/>}
         renderTools={row=><><ChartButton row={row} onOpenChart={onOpenChart}/><ScannerRowNews news={row.news}/></>}/>
         :<TopLosersTable twoRows={view==="two-rows"} full={wide} rows={results.losers} haltByTicker={haltByTicker} onOpenChart={onOpenChart}/>}
   </Stack>;
   return <>
-    <DashboardPanel hideHeader><Stack direction="row" sx={{alignItems:"flex-start",justifyContent:"space-between",mb:1.25,minHeight:22}}>{title}<Stack direction="row" sx={{alignItems:"center",gap:0.4}}>{viewSettings}<IconButton size="small" aria-label="Open Top Losers full view" onClick={()=>setFull(true)}><OpenInFullRoundedIcon sx={{fontSize:18}}/></IconButton></Stack></Stack>{contents(false)}</DashboardPanel>
+    <DashboardPanel hideHeader><Stack direction="row" sx={{alignItems:"flex-start",justifyContent:"space-between",mb:1.25,minHeight:22}}>{title}<Stack direction="row" sx={{alignItems:"center",gap:0.4}}>{viewSettings}{!standalone && <IconButton size="small" aria-label="Open Top Losers full view" onClick={()=>setFull(true)}><OpenInFullRoundedIcon sx={{fontSize:18}}/></IconButton>}</Stack></Stack>{contents(standalone)}</DashboardPanel>
     <Drawer anchor="right" open={full} onClose={()=>setFull(false)} slotProps={{paper:{role:"dialog","aria-label":"Top Losers full view","aria-modal":true,sx:{width:{xs:"100vw",md:"85vw"}}}}}>
       <Stack sx={{p:2,minHeight:0,height:"100dvh"}} spacing={1}>
         <Stack direction="row" sx={{justifyContent:"space-between",alignItems:"center"}}><Typography component="h2" variant="h6">{losersTitle}</Typography><Stack direction="row" sx={{alignItems:"center",gap:0.5}}>{viewSettings}<IconButton aria-label="Close Top Losers full view" onClick={()=>setFull(false)}><CloseRoundedIcon/></IconButton></Stack></Stack>
