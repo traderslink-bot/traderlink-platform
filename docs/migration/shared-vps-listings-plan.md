@@ -21,3 +21,9 @@ The VPS master catalog stores each sector label supplied by the Nasdaq screener,
 The VPS database stores a search directory for NYSE Arca ETFs from Nasdaq Trader's official other-listed file. The selector requires exchange code P, ETF flag Y and Test Issue N. The collector retains the prior successful ETF directory when the source is unavailable, stale, malformed or substantially incomplete. Arca ETFs are discoverable by ticker and fund name without a market cap.
 
 The authenticated Company Data Gateway serves `GET /company-data?kind=listing-search&key=<query>` as `{ results: [{ symbol, name, exchange, securityType }] }`, with at most 20 results. Arca search results carry exchange `ARCA` and security type `ETF`. Shared Charts owns the app search UI and authenticated proxy. The Scanner upload, Company worker roster, candle archive enrollment, and provider paths are unchanged. Owner approval is required before installation or release.
+
+## App consumer verification
+
+The Chart search proxy uses the master search API. Company Details uses the exact stock listing to recognize a known issuer during a profile-provider gap and to display Nasdaq's sector. Company refresh priorities use the local master stock roster, with the existing trading calendar supplied independently. Scanner and its dependent readers use the same filtered VPS stock upload and keep a separate validated mirror. The legacy Scanner import endpoint is disabled in master mode. Arca ETFs stay in ticker discovery and never enter the Scanner upload.
+
+No change to the standalone Alpaca Screener's listing and cap policy, the candle archive producer or enrollment settings, prices, bars, quotes, corrections, or trading providers is part of this QA candidate. Separate market-data or universe-policy changes remain outside this work.

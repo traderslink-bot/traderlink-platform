@@ -228,3 +228,20 @@ it.each([true,false])("loads the same drawer and shows Scanner fields based on m
     Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previous);
   }
 });
+
+it("recognizes a listed off-Scanner company during a profile provider gap", async () => {
+  fixture.scannerMember = false;
+  vi.stubEnv("TRADERLINK_SCANNER_SHARED_VPS_ROSTER", "1");
+  vi.stubEnv("TRADERLINK_COMPANY_DATA_GATEWAY_URL", "https://listings.invalid");
+  vi.stubEnv("TRADERLINK_COMPANY_DATA_GATEWAY_TOKEN", "fixture-token");
+  const listing = { symbol: "TEST", exchange: "NYSE", name: "Listed Test Company", sector: "Miscellaneous" };
+  const gateway = vi.fn(async () => Response.json({ listing }));
+  vi.stubGlobal("fetch", gateway);
+
+  const result = await GET(request("overview"));
+  expect(result.status).toBe(200);
+  expect(await result.json()).toMatchObject({
+    scannerMember: false, company: { name: listing.name, listing, listingSector: "Miscellaneous" },
+  });
+  expect(gateway).toHaveBeenCalledOnce();
+});

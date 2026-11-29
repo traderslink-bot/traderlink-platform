@@ -14,11 +14,11 @@ vi.mock("@/src/modules/scanner/live/server/listing-history", () => ({
   ListingHistory: class { readAsOf = fixture.readAsOf; },
 }));
 vi.mock("@/src/modules/scanner/live/server/universe-store", () => ({
-  UniverseStore: class {
+  openScannerUniverseStore: () => ({
     async readLatestOnOrBefore() {
       return { tradingDate: "2026-11-27", acceptedAtUtc: fixture.acceptedAtUtc, stocks: [{symbol:"SMALL"}] };
-    }
-  },
+    },
+  }),
 }));
 vi.mock("@/src/modules/platform/server/database/platform-database-config", () => ({
   resolvePlatformDatabaseConfig: () => ({databasePath:"/fixture/platform.sqlite"}),

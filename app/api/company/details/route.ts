@@ -27,7 +27,7 @@ async function readGET(request:Request){
   if(view==="news")return reply({news:readNews()});
   const entry=await companyUniverseEntry(symbol);
   const company=await readCompanySnapshot(symbol,view==="overview"?"overview":"full",!entry);
-  if(!entry&&!company.cik&&!company.profile&&!company.companyProfile&&!await hasCompanyMarketSymbol(symbol))return reply({},404);
+  if(!entry&&!company.listing&&!company.cik&&!company.profile&&!company.companyProfile&&!await hasCompanyMarketSymbol(symbol))return reply({},404);
   const technicalSample=local&&!process.env.TRADERLINK_ALPACA_GATEWAY_URL?companyTechnicalSample(symbol):undefined;
   const details={company,technicalSample,scannerMember:Boolean(entry)};
   return reply(view==="company"||view==="overview"?details:{...details,news:readNews()});

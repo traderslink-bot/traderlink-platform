@@ -82,7 +82,12 @@ test("adds official Arca ETFs to search and keeps Scanner uploads unchanged", ()
     assert.deepEqual(store.searchListings("S&P 500").map(row => ({ ...row })), exact);
     assert.deepEqual(store.searchListings("%"), []);
     assert.deepEqual(store.readScannerUpload(), original);
+    assert.equal(store.readIdentity("SPY"), null);
+    assert.equal(store.readIdentity("STAY").exchange, "NYSE");
+    assert.equal(store.readListingEvidence().tradingDate, original.tradingDate);
     assert.equal(store.publish(snapshot("2026-11-30", latest), upload("2026-11-30"), null), true);
+    assert.deepEqual(store.readScannerUpload("2026-11-28"), original);
+    assert.equal(store.readScannerUpload("2026-11-26"), null);
     assert.deepEqual(store.searchListings("SPY").map(row => ({ ...row })), exact);
   } finally { db.close(); }
 });

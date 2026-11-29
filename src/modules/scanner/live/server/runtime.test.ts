@@ -27,7 +27,7 @@ vi.mock("../audit/server/audit-store",()=>({
 vi.mock("./settings-store",()=>({ScannerSettingsStore:class {
   floatCache(){return{read:async()=>null,write:async()=>{}};}
 }}));
-vi.mock("./universe-store",()=>({UniverseStore:class {}}));
+vi.mock("./universe-store",()=>({openScannerUniverseStore:()=>({})}));
 vi.mock("../../../watchlist/server/moomoo-watchlist-candle-bridge",()=>({
   withWatchlistIndicatorMoomooAccess:async(callback:()=>unknown)=>{calls.providers++;return callback();},
   readSharedMoomooConnectionStatus:()=>({ready:true}),

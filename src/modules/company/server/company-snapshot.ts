@@ -1,4 +1,4 @@
-import { readSharedListingSector } from "@/src/modules/scanner/live/server/nasdaq-universe-source";
+import { readSharedListingIdentity } from "@/src/modules/scanner/live/server/nasdaq-universe-source";
 import { compareCompanyListing } from "../company-listing-check.mjs";
 import { companyProfileFacts, companyMetricFacts } from "../company-data-wire.mjs";
 import "server-only";
@@ -171,11 +171,11 @@ async function readCompanySnapshotData(symbol:string, view:"full"|"overview"="fu
 }
 
 export async function readCompanySnapshot(symbol: string, view: "full" | "overview" = "full", onDemand = false) {
-  const [snapshot, listingSector] = await Promise.all([
+  const [snapshot, listing] = await Promise.all([
     readCompanySnapshotData(symbol, view, onDemand),
     process.env.TRADERLINK_SCANNER_SHARED_VPS_ROSTER === "1"
-      ? readSharedListingSector(symbol, process.env).catch(() => undefined)
+      ? readSharedListingIdentity(symbol, process.env).catch(() => undefined)
       : undefined,
   ]);
-  return { ...snapshot, listingSector };
+  return { ...snapshot, name: snapshot.name ?? listing?.name, listing, listingSector: listing?.sector };
 }

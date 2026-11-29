@@ -3,6 +3,8 @@ import { lstat, mkdir, open, readdir, rename, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { DailyUniverse, UniverseUpload } from "../contracts";
+import { coalescedMetadata } from "./coalesced-cache";
+import { readLatestSharedScannerRoster, sharedStockMasterEnabled } from "./nasdaq-universe-source";
 import { importDailyUniverse } from "../universe";
 import { scannerSector } from "../sectors";
 import { scannerSecurityType } from "../security-types";
@@ -72,9 +74,17 @@ function evidence(input: UniverseUpload, hash: string): unknown {
 }
 
 /** Single hosted writer. All instances in this process serialize by the same absolute directory. */
+const readShared = coalescedMetadata((date: string) => readLatestSharedScannerRoster(date, process.env), 15_000, date => date);
+
+export function openScannerUniverseStore(directory: string, environment = process.env): UniverseStore {
+  if (!sharedStockMasterEnabled(environment)) return new UniverseStore(directory);
+  return new UniverseStore(join(directory, "vps-master"), environment === process.env
+    ? readShared : date => readLatestSharedScannerRoster(date, environment));
+}
+
 export class UniverseStore {
   readonly directory: string;
-  constructor(directory: string) {
+  constructor(directory: string, private readonly sharedRead?: (date: string) => Promise<UniverseUpload>) {
     if (!isAbsolute(directory) || directory !== resolve(directory) || directory === dirname(directory)) throw Error("scanner_universe_storage_path_invalid");
     this.directory = directory;
   }
@@ -95,6 +105,13 @@ export class UniverseStore {
   }
   async readLatestOnOrBefore(tradingDate: string): Promise<DailyUniverse | null> {
     if (!validDate(tradingDate)) throw Error("scanner_universe_date_invalid");
+    const shared = await this.sharedRead?.(tradingDate).then(async upload => {
+      if (!validDate(upload.tradingDate) || upload.tradingDate > tradingDate) throw Error("scanner_universe_date_invalid");
+      const collected = Date.parse(upload.metadata.collection_finished_at_utc);
+      if (!Number.isFinite(collected) || collected > Date.now() + 120_000) throw Error("scanner_universe_collection_time_invalid");
+      return (await this.import(upload, collected)).universe;
+    }).catch(() => null);
+    if (shared?.tradingDate === tradingDate) return shared;
     try {
       const info = await lstat(this.directory);
       if (!info.isDirectory() || info.isSymbolicLink()) throw Error("scanner_universe_storage_path_invalid");
@@ -105,16 +122,25 @@ export class UniverseStore {
       const value = await readJson(join(this.directory,`${date}.json`));
       if (value !== null) return decodeDaily(value,date);
     }
-    return null;
+    return shared ?? null;
   }
   async import(value: unknown, now: number): Promise<Readonly<{ universe: DailyUniverse; idempotent: boolean }>> {
     const input = structuredClone(value);
     const checked = validateUniverseUpload(input,now); // Reject before creating any directory.
+    if (this.sharedRead && checked.input.metadata.source_url !== "https://api.nasdaq.com/api/screener/stocks") {
+      throw Error("scanner_universe_source_invalid");
+    }
     const previousWriter = writers.get(this.directory) ?? Promise.resolve();
     const operation = previousWriter.catch(() => {}).then(async () => {
       await this.ensureDirectory();
       const previous = await this.read(checked.input.tradingDate);
-      const result = importDailyUniverse(previous,checked.input,now);
+      if (this.sharedRead && previous) {
+        if (previous.sourceHashes.includes(checked.hash)) return { universe: previous, idempotent: true };
+        if (previous.lastCollectionAtUtc > checked.input.metadata.collection_finished_at_utc) {
+          throw Error("scanner_universe_older_collection");
+        }
+      }
+      const result = importDailyUniverse(this.sharedRead ? null : previous,checked.input,now);
       if (result.idempotent) return result;
       const evidenceFile = join(this.directory,`${checked.input.tradingDate}-${checked.hash}.json`);
       const projected = evidence(checked.input,checked.hash);

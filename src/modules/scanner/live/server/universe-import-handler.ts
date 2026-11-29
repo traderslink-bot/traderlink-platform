@@ -50,6 +50,7 @@ export async function handleUniverseImport(request: Request, options: Options = 
   const token = environment[IMPORT_TOKEN_ENV];
   if (!token || !/^[!-~]{32,512}$/u.test(token)) return response(503,"scanner_import_not_configured");
   if (!authorized(request,token)) return response(401,"unauthorized");
+  if (environment.TRADERLINK_SCANNER_SHARED_VPS_ROSTER === "1") return response(409,"scanner_import_uses_vps_master");
   let value: unknown;
   try { value = await boundedJson(request,Math.max(1,Math.min(10_000,options.bodyTimeoutMs ?? 10_000))); }
   catch (error) {

@@ -6,7 +6,7 @@ const officialHosts = new Set(["www.nasdaq.com", "nasdaqtrader.com", "www.nasdaq
 export function openSharedCompanyListings(db, transaction) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS shared_company_listing_snapshots (
-      observed_at TEXT PRIMARY KEY, trading_date TEXT NOT NULL, scanner_upload TEXT NOT NULL
+      observed_at TEXT PRIMARY KEY, trading_date TEXT NOT NULL, scanner_upload TEXT NOT NULL, listing_evidence TEXT
     ) STRICT;
     CREATE TABLE IF NOT EXISTS shared_company_listings (
       exchange TEXT NOT NULL, symbol TEXT NOT NULL, name TEXT, market_cap REAL, security_type TEXT,
@@ -26,10 +26,16 @@ export function openSharedCompanyListings(db, transaction) {
   if (!db.prepare("PRAGMA table_info(shared_company_listings)").all().some(column => column.name === "sector")) {
     db.exec("ALTER TABLE shared_company_listings ADD COLUMN sector TEXT");
   }
+  if (!db.prepare("PRAGMA table_info(shared_company_listing_snapshots)").all().some(column => column.name === "listing_evidence")) {
+    db.exec("ALTER TABLE shared_company_listing_snapshots ADD COLUMN listing_evidence TEXT");
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS shared_company_listing_snapshot_date ON shared_company_listing_snapshots(trading_date, observed_at)");
+  const datedUpload = db.prepare("SELECT scanner_upload FROM shared_company_listing_snapshots WHERE trading_date <= ? ORDER BY trading_date DESC, observed_at DESC LIMIT 1");
   const sectors = db.prepare("SELECT DISTINCT sector FROM shared_company_listings WHERE state='listed' AND sector IS NOT NULL ORDER BY sector COLLATE NOCASE");
-  const listingSector = db.prepare("SELECT sector FROM shared_company_listings WHERE symbol=? AND state='listed'");
+  const listingIdentity = db.prepare("SELECT symbol, name, exchange, sector FROM shared_company_listings WHERE symbol=? AND state='listed'");
   const newest = db.prepare("SELECT * FROM shared_company_listing_snapshots ORDER BY observed_at DESC LIMIT 1");
-  const saveSnapshot = db.prepare("INSERT INTO shared_company_listing_snapshots VALUES (?,?,?)");
+  const saveSnapshot = db.prepare("INSERT INTO shared_company_listing_snapshots (observed_at,trading_date,scanner_upload,listing_evidence) VALUES (?,?,?,?)");
+  const pruneEvidence = db.prepare("UPDATE shared_company_listing_snapshots SET listing_evidence=NULL WHERE observed_at=?");
   const catalog = db.prepare("SELECT * FROM shared_company_listings ORDER BY exchange,symbol");
   const current = db.prepare("SELECT * FROM shared_company_listings WHERE exchange=? AND symbol=?");
   const saveListing = db.prepare(`
@@ -116,7 +122,9 @@ export function openSharedCompanyListings(db, transaction) {
             for (const row of arcaEtfs.listings) saveArca.run(row.symbol, row.name, arcaEtfs.sourceDate);
           }
         }
-        saveSnapshot.run(snapshot.observedAtUtc, snapshot.tradingDate, JSON.stringify(upload));
+        const evidence = { ...snapshot, listings: snapshot.listings.filter(row => row.marketCapUsd === null || row.marketCapUsd <= 2_000_000_000) };
+        if (latest?.listing_evidence) pruneEvidence.run(latest.observed_at);
+        saveSnapshot.run(snapshot.observedAtUtc, snapshot.tradingDate, JSON.stringify(upload), JSON.stringify(evidence));
         return true;
       });
     },
@@ -148,16 +156,30 @@ export function openSharedCompanyListings(db, transaction) {
       const escaped = term.replace(/[!%_]/gu, character => "!" + character);
       return search.all(escaped + "%", "%" + escaped + "%", term);
     },
-    readSector: symbol => listingSector.get(symbol)?.sector ?? null,
+    readIdentity: symbol => listingIdentity.get(symbol) ?? null,
+    readSector: symbol => listingIdentity.get(symbol)?.sector ?? null,
     readSectors: () => sectors.all().map(row => row.sector),
     readListings: () => catalog.all(),
+    readCompanyRoster() {
+      const latest = newest.get();
+      if (!latest) throw Error("No validated shared listing snapshot");
+      const upload = JSON.parse(latest.scanner_upload);
+      return {
+        sourceDate: latest.trading_date, acceptedAtUtc: latest.observed_at,
+        tickers: upload.csv.trimEnd().split(/\r?\n/u).slice(1).map(row => row.split(",", 1)[0]).sort(),
+      };
+    },
+    readListingEvidence() {
+      const evidence = newest.get()?.listing_evidence;
+      return evidence ? JSON.parse(evidence) : null;
+    },
     readBackgroundRoster() {
       if (!newest.get()) throw Error("No validated shared listing snapshot");
       return catalog.all().filter(row => row.state === "listed" && row.market_cap > 500_000_000 &&
         row.symbol !== "PEWW" && !/(?:^[A-Z0-9]{4}W|[.-]WS)$/u.test(row.symbol)).map(row => row.symbol).sort();
     },
-    readScannerUpload() {
-      const latest = newest.get();
+    readScannerUpload(onOrBefore) {
+      const latest = onOrBefore ? datedUpload.get(onOrBefore) : newest.get();
       return latest ? JSON.parse(latest.scanner_upload) : null;
     },
   };

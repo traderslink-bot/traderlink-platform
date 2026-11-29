@@ -239,14 +239,20 @@ const server = createServer(async (request, response) => {
     if (!store?.sharedListings) return reply(404, "{}");
     return reply(200, JSON.stringify({ results: store.sharedListings.searchListings(key) }));
   }
-  if (kind === "scanner-roster" || kind === "shared-listings" || kind === "listing-sectors" || kind === "listing-sector") {
+  if (kind === "scanner-roster" || kind === "shared-listings" || kind === "listing-sectors" || kind === "listing-sector" ||
+      kind === "listing-identity" || kind === "scanner-roster-latest" || kind === "listing-evidence") {
     if (!store?.sharedListings) return reply(404, "{}");
-    if (kind === "listing-sector") {
+    if (kind === "listing-sector" || kind === "listing-identity") {
       if (!/^[A-Z][A-Z0-9.-]{0,15}$/u.test(key)) return reply(400, "{}");
-      return reply(200, JSON.stringify({ sector: store.sharedListings.readSector(key) }));
+      const listing = store.sharedListings.readIdentity(key);
+      return reply(200, JSON.stringify(kind === "listing-sector" ? { sector: listing?.sector ?? null } : { listing }));
     }
-    const body = kind === "listing-sectors" ? store.sharedListings.readSectors()
-      : kind === "shared-listings" ? store.sharedListings.readListings() : store.sharedListings.readScannerUpload();
+    if ((kind === "scanner-roster" || kind === "scanner-roster-latest") && !/^20\d\d-\d\d-\d\d$/u.test(key)) {
+      return reply(400, "{}");
+    }
+    const body = kind === "listing-evidence" ? store.sharedListings.readListingEvidence()
+      : kind === "listing-sectors" ? store.sharedListings.readSectors()
+      : kind === "shared-listings" ? store.sharedListings.readListings() : store.sharedListings.readScannerUpload(key);
     if (!body || (kind === "scanner-roster" && key !== body.tradingDate)) return reply(404, "{}");
     return reply(200, JSON.stringify(body));
   }
@@ -261,9 +267,26 @@ if (listingSocket) await startSharedListingWriter(listingSocket, store.sharedLis
 server.listen(3043, "127.0.0.1");
 if (rosterPath || rosterExport) startCompanyRefreshWorker({
   store,
-  loadRoster: rosterExport ? (previous, now, listingObservedAfter) => readCompanyRosterExport(rosterExport, previous, now, fetch, listingObservedAfter) : () => readCompanyRoster(rosterPath),
-  loadBackgroundRoster: !rosterExport ? undefined : store.sharedListings
-    ? () => store.sharedListings.readBackgroundRoster() : readBackgroundCompanyRoster,
+  loadRoster: async (previous, now, listingObservedAfter) => {
+    const shared = store.sharedListings;
+    if (rosterExport) {
+      return readCompanyRosterExport(rosterExport, previous, now, fetch, shared ? undefined : listingObservedAfter,
+        shared ? () => {
+          const evidence = listingObservedAfter !== undefined ? shared.readListingEvidence() : null;
+          return { ...shared.readCompanyRoster(),
+            listingEvidence: evidence && evidence.observedAtUtc > listingObservedAfter ? evidence : undefined };
+        } : undefined);
+    }
+    const file = await readCompanyRoster(rosterPath);
+    if (!shared) return file;
+    const master = shared.readCompanyRoster();
+    if (previous?.authority === "vps-master" && previous.acceptedAt === Date.parse(master.acceptedAtUtc) &&
+        JSON.stringify(previous.tradingDates) === JSON.stringify(file.tradingDates)) return null;
+    return { revision: (previous?.revision ?? 0) + 1, tickers: master.tickers, tradingDates: file.tradingDates,
+      publisher: { authority: "vps-master", sourceDate: master.sourceDate, acceptedAt: Date.parse(master.acceptedAtUtc) } };
+  },
+  loadBackgroundRoster: store.sharedListings ? () => store.sharedListings.readBackgroundRoster()
+    : rosterExport ? readBackgroundCompanyRoster : undefined,
   canRunBackground,
   provider: workerProvider,
   secText: workerSecText,

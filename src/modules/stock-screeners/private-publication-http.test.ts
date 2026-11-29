@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.hoisted(()=>{const hooks=process.getBuiltinModule('node:async_hooks') as typeof import('node:async_hooks');Object.assign(globalThis,{AsyncLocalStorage:hooks.AsyncLocalStorage});});
 const state=vi.hoisted(()=>({selection:{provider:'alpaca' as 'alpaca'|'moomoo',revision:4},directory:'',reads:0,switchAt:Infinity,linked:vi.fn()}));
 vi.mock('../market-data/server/provider-settings',()=>({marketDataSelection:()=>{if(++state.reads===state.switchAt)state.selection={...state.selection,revision:state.selection.revision+1};return {...state.selection};}}));
-vi.mock('../scanner/live/server/universe-store',()=>({UniverseStore:class{async read(){return{tradingDate:'2026-11-19',stocks:[{symbol:'HTTPTEST',exchange:'NASDAQ',marketCapAtCollection:20000000}]};}}}));
+vi.mock('../scanner/live/server/universe-store',()=>({openScannerUniverseStore:()=>({async readLatestOnOrBefore(){return{tradingDate:'2026-11-19',stocks:[{symbol:'HTTPTEST',exchange:'NASDAQ',marketCapAtCollection:20000000}]};}})}));
 vi.mock('./service',()=>({stockScreenersDirectory:()=>state.directory}));
 vi.mock('../market-data/server/moomoo-bridge',()=>({requestMoomooMarketData:state.linked}));
 import { previewPack } from './fixture';

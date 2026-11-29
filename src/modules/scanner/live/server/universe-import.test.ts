@@ -136,3 +136,32 @@ describe("single-writer durable daily universe", () => {
     expect(await store.read("2026-11-02")).toBeNull();
   });
 });
+
+it("uses only the VPS mirror, replaces removed members, and retains its last good roster during an outage", async () => {
+  const dir = await temporary();
+  await new UniverseStore(dir).import(upload(), NOW);
+  const sharedUpload = (symbol: string, time: string): UniverseUpload => {
+    const input = upload("symbol,exchange,market_cap\n" + symbol + ",NASDAQ,10000000");
+    return { ...input, metadata: { ...input.metadata, source_url: "https://api.nasdaq.com/api/screener/stocks",
+      collection_finished_at_utc: time, applied_filters: { ...input.metadata.applied_filters, market_cap_max: 500_000_000 } } };
+  };
+  const load = vi.fn<(date: string) => Promise<UniverseUpload>>();
+  const mirror = new UniverseStore(join(dir, "vps-master"), load);
+  load.mockRejectedValueOnce(Error("unavailable"));
+  expect(await mirror.readLatestOnOrBefore("2026-11-02")).toBeNull();
+  load.mockResolvedValueOnce(sharedUpload("VPSA", "2026-11-02T08:05:00.000Z"));
+  expect((await mirror.readLatestOnOrBefore("2026-11-03"))?.stocks.map(row => row.symbol)).toEqual(["VPSA"]);
+  load.mockResolvedValueOnce(sharedUpload("VPSB", "2026-11-02T08:10:00.000Z"));
+  expect((await mirror.readLatestOnOrBefore("2026-11-03"))?.stocks.map(row => row.symbol)).toEqual(["VPSB"]);
+  load.mockRejectedValueOnce(Error("unavailable"));
+  expect((await mirror.readLatestOnOrBefore("2026-11-03"))?.stocks.map(row => row.symbol)).toEqual(["VPSB"]);
+  expect((await new UniverseStore(dir).read("2026-11-02"))?.stocks.map(row => row.symbol)).toEqual(["AAA"]);
+});
+
+it("rejects the legacy uploader when the master list owns the Scanner roster", async () => {
+  const save = vi.fn();
+  const result = await handleUniverseImport(request(), { ...configured, save,
+    environment: { ...configured.environment, TRADERLINK_SCANNER_SHARED_VPS_ROSTER: "1" } });
+  expect(result.status).toBe(409);
+  expect(save).not.toHaveBeenCalled();
+});

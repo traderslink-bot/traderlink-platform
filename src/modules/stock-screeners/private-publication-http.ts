@@ -7,7 +7,7 @@ import { acceptLiveScreenerFrame, LIVE_SCREENER_MAX_BYTES, parseLiveScreenerFram
 import { dirname,join } from "node:path";
 import { resolvePlatformDatabaseConfig } from "@/src/modules/platform/server/database/platform-database-config";
 import { scannerSnapshotSpacing } from "@/src/modules/scanner/live/server/snapshot-pacing";
-import { UniverseStore } from "@/src/modules/scanner/live/server/universe-store";
+import { openScannerUniverseStore } from "@/src/modules/scanner/live/server/universe-store";
 import { easternClock } from "@/src/modules/scanner/live/sessions";
 import { requestMoomooMarketData, type MoomooDataRequest } from "@/src/modules/market-data/server/moomoo-bridge";
 import { screenerPrivateWireEnabled, decodeScreenerPrivatePackAsync, decodeScreenerPrivateLive, encodeScreenerPrivateSelection, encodeScreenerPrivateUniverse, decodeScreenerPrivateOperation, encodeScreenerPrivateLinkedReply } from "./private-publication-wire";
@@ -28,8 +28,8 @@ export async function screenerControlGet(request: Request, operation?: "selectio
     const selection=marketDataSelection("screeners");
     if(operation === "universe" || !operation && new URL(request.url).searchParams.get("operation")==="universe"){
       const date=easternClock(Date.now()).date;
-      const store=new UniverseStore(join(dirname(resolvePlatformDatabaseConfig().databasePath),"scanner-live-v1"));
-      const universe=await store.read(date)??await store.readLatestOnOrBefore(date);
+      const store=openScannerUniverseStore(join(dirname(resolvePlatformDatabaseConfig().databasePath),"scanner-live-v1"));
+      const universe=await store.readLatestOnOrBefore(date);
       if(!universe)return reply({error:"universe_unavailable"},503);
       const current=marketDataSelection("screeners");
       if(current.provider!==selection.provider||current.revision!==selection.revision)return reply({error:"provider_changed"},409);

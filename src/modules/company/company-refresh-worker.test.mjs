@@ -167,6 +167,14 @@ test("retains a durable roster revision on duplicate, rollback and unavailable e
   });
   assert.deepEqual(initial.tickers, ["CLRO", "MEDS"]);
   assert.deepEqual(initial.tradingDates, ["2026-11-25", "2026-11-27"]);
+  const master = await readCompanyRosterExport(options, { ...initial.publisher, revision: initial.revision }, now,
+    async () => Response.json(exportBody), undefined, () => ({
+      sourceDate: exportBody.sourceDate, acceptedAtUtc: exportBody.acceptedAtUtc, tickers: ["NEW"],
+    }));
+  assert.deepEqual(master.tickers, ["NEW"]);
+  assert.deepEqual(master.tradingDates, initial.tradingDates);
+  assert.equal(master.publisher.authority, "vps-master");
+  assert.equal(master.revision, initial.revision + 1);
   const previous = { ...initial.publisher, revision: initial.revision };
   assert.equal(qualifyCompanyRosterExport({ ...exportBody, tickers: [...exportBody.tickers].reverse() }, previous, now), null);
   assert.equal(qualifyCompanyRosterExport({ ...exportBody, sourceDate: "2026-11-24" }, previous, now), null);

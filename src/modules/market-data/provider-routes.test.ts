@@ -7,7 +7,7 @@ vi.mock("@/src/modules/platform/server/authentication/platform-mutation-request-
 vi.mock("@/src/modules/watchlist/server/access/watchlist-dashboard-navigation-access",()=>({hasWatchlistDashboardNavigationAccess:()=>state.owner}));
 vi.mock("@/src/modules/watchlist/server/moomoo-watchlist-candle-bridge",()=>({withWatchlistIndicatorMoomooAccess:async(callback:()=>unknown)=>callback()}));
 vi.mock("@/src/modules/watchlist/server/watchlist-market-data-profile",()=>({readWatchlistMarketDataProfile:async()=>state.profile,changeWatchlistMarketDataProfile:state.profileChange}));
-vi.mock("@/src/modules/scanner/live/server/universe-store",()=>({UniverseStore:class {read=state.universe;readLatestOnOrBefore=state.latest;}}));
+vi.mock("@/src/modules/scanner/live/server/universe-store",()=>({openScannerUniverseStore:()=>({readLatestOnOrBefore:state.latest})}));
 vi.mock("@/src/modules/platform/server/database/platform-database-config",()=>({resolvePlatformDatabaseConfig:()=>({databasePath:"/tmp/provider-route-fixture/platform.sqlite"})}));
 import {GET as internalGet,POST as internalPost} from "@/app/api/internal/market-data/route";
 import {GET as adminGet,POST as adminPost} from "@/app/api/admin/market-data/route";
@@ -44,6 +44,6 @@ it("returns the same persisted daily universe and configured pacing without coll
  const response=await internalGet(request);expect(response.status).toBe(200);
  expect(await response.json()).toMatchObject({provider:"alpaca",revision:0,sourceTradingDate:"2026-11-10",stocks:[{symbol:"AAA"}]});
  expect(state.latest).toHaveBeenCalled();expect(state.bridge).not.toHaveBeenCalled();
- state.universe.mockImplementation(async()=>{state.selection={provider:"moomoo",revision:1};return {tradingDate:"2026-11-17",stocks:[]};});
+ state.latest.mockImplementation(async()=>{state.selection={provider:"moomoo",revision:1};return {tradingDate:"2026-11-17",stocks:[]};});
  expect((await internalGet(request)).status).toBe(409);
 });

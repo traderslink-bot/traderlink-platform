@@ -1,7 +1,7 @@
 import type { UniverseStock, UniverseUpload } from "../contracts";
 import { ListingHistory, type ExchangeCoverage, type ListingObservation, type ListingSnapshot } from "./listing-history";
 import { scannerSector } from "../sectors";
-import { encodeUniverseCsvCell, scannerUniverseSymbolEligible, validateUniverseUpload } from "../universe-validation";
+import { encodeUniverseCsvCell, scannerUniverseSymbolEligible, validDate, validateUniverseUpload } from "../universe-validation";
 import { readNasdaqSecurityTypes } from "./nasdaq-security-types";
 import { coalescedMetadata } from "./coalesced-cache";
 
@@ -123,7 +123,7 @@ export async function collectNasdaqUniverseUpload(input:Readonly<{tradingDate:st
   return input.history?.uploadForDate(input.tradingDate) ?? upload;
 }
 
-async function readSharedListingData(kind: "scanner-roster" | "listing-sectors" | "listing-sector", key: string, environment: NodeJS.ProcessEnv, request: typeof fetch) {
+async function readSharedListingData(kind: "scanner-roster" | "listing-sectors" | "listing-sector" | "listing-identity" | "scanner-roster-latest" | "listing-evidence", key: string, environment: NodeJS.ProcessEnv, request: typeof fetch) {
   const { TRADERLINK_COMPANY_DATA_GATEWAY_URL: base, TRADERLINK_COMPANY_DATA_GATEWAY_TOKEN: token } = environment;
   if (!base || !token) throw Error("Shared Scanner roster is not configured");
   const url = new URL(base);
@@ -131,9 +131,18 @@ async function readSharedListingData(kind: "scanner-roster" | "listing-sectors" 
   url.pathname = url.pathname.replace(/\/company-data\/?$/u, "").replace(/\/$/u, "") + "/company-data";
   url.search = new URLSearchParams({ kind, key }).toString();
   const result = await request(url, { headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(kind === "scanner-roster" ? 10_000 : 2500) });
+    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(kind === "listing-identity" || kind === "listing-sector" || kind === "listing-sectors" ? 2500 : 10_000) });
   if (!result.ok) throw Error("Shared Scanner roster unavailable");
-  return result.json();
+  const body = await result.text();
+  if (Buffer.byteLength(body) > 8_000_000) throw Error("Shared listing data too large");
+  return JSON.parse(body);
+}
+
+export const sharedStockMasterEnabled = (environment: NodeJS.ProcessEnv = process.env) =>
+  environment.TRADERLINK_SCANNER_SHARED_VPS_ROSTER === "1";
+
+export async function readSharedListingEvidence(environment = process.env, request = fetch): Promise<ListingSnapshot> {
+  return readSharedListingData("listing-evidence", "", environment, request);
 }
 
 export async function readSharedListingSectors(environment: NodeJS.ProcessEnv, request = fetch): Promise<string[]> {
@@ -142,9 +151,18 @@ export async function readSharedListingSectors(environment: NodeJS.ProcessEnv, r
   return labels;
 }
 
-export async function readSharedListingSector(symbol: string, environment: NodeJS.ProcessEnv, request = fetch) {
-  const data = await readSharedListingData("listing-sector", symbol, environment, request);
-  return scannerSector(data?.sector);
+export async function readSharedListingIdentity(symbol: string, environment: NodeJS.ProcessEnv, request = fetch) {
+  const data = await readSharedListingData("listing-identity", symbol, environment, request);
+  const row = data?.listing;
+  if (row?.symbol !== symbol || !exchanges.some(exchange => exchange === row.exchange)) return;
+  return { symbol, exchange: row.exchange as UniverseStock["exchange"],
+    name: typeof row.name === "string" ? row.name : undefined, sector: scannerSector(row.sector) };
+}
+
+export async function readLatestSharedScannerRoster(tradingDate: string, environment: NodeJS.ProcessEnv, request = fetch) {
+  const upload: UniverseUpload = await readSharedListingData("scanner-roster-latest", tradingDate, environment, request);
+  if (!validDate(upload?.tradingDate) || upload.tradingDate > tradingDate) throw Error("Shared Scanner roster trading date mismatch");
+  return upload;
 }
 
 export async function readSharedScannerRoster(tradingDate: string, environment: NodeJS.ProcessEnv, request = fetch) {
