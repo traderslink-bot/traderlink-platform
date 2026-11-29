@@ -23,7 +23,6 @@ import {
 } from "@/src/modules/earnings/calendar.mjs";
 
 const views = { month: "Month", week: "Week", day: "Day" };
-const sessions = { before: "Before open", during: "During market", after: "After close" };
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const monthLabel = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 const fullDate = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
@@ -42,28 +41,22 @@ function earningsValue(value: number | null, formatter: Intl.NumberFormat) {
 function EarningsTable({ events }: { events: EarningsEvent[] }) {
   return (
     <Box role="region" aria-label="Scrollable earnings results" tabIndex={0} sx={{ overflowX: "auto" }}>
-      <Table size="small" aria-label="Earnings estimates and reported results" sx={{ minWidth: 570 }}>
+      <Table size="small" aria-label="Earnings estimates" sx={{ minWidth: 300, "& th, & td": { px: { xs: 1, sm: 2 } } }}>
         <TableHead>
           <TableRow>
             <TableCell>Ticker</TableCell>
-            <TableCell>Timing (ET)</TableCell>
-            <TableCell>Period</TableCell>
+            <TableCell>Company name</TableCell>
             <TableCell align="right">EPS est.</TableCell>
-            <TableCell align="right">EPS actual</TableCell>
             <TableCell align="right">Revenue est.</TableCell>
-            <TableCell align="right">Revenue actual</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
           {events.map(event => (
             <TableRow key={JSON.stringify(event)}>
               <TableCell component="th" scope="row" sx={{ fontWeight: 700, color: tickerColor }}>{event.symbol}</TableCell>
-              <TableCell sx={{ whiteSpace: "nowrap" }}>{event.timing ? sessions[event.timing] : "Unspecified"}</TableCell>
-              <TableCell sx={{ whiteSpace: "nowrap" }}>{event.quarter && event.year ? `Q${event.quarter} ${event.year}` : (event.year ?? "—")}</TableCell>
+              <TableCell sx={{ width: "100%", overflowWrap: "anywhere" }}>{event.companyName ?? "—"}</TableCell>
               <TableCell align="right">{earningsValue(event.epsEstimate, earningsNumber)}</TableCell>
-              <TableCell align="right">{earningsValue(event.epsActual, earningsNumber)}</TableCell>
               <TableCell align="right">{earningsValue(event.revenueEstimate, revenueNumber)}</TableCell>
-              <TableCell align="right">{earningsValue(event.revenueActual, revenueNumber)}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -135,6 +128,8 @@ export function EarningsCalendar({ today, bounds }: {
       else eventsByDay.set(event.date, [event]);
     }
   }
+  const provider = activeMonths.some(key => months[key]?.data?.source === "Stock Analysis") ? "Stock Analysis" :
+    activeMonths.some(key => months[key]?.data) ? "Finnhub" : undefined;
   const failed = activeMonths.some(key => months[key]?.failed);
   const loading = activeMonths.some(key => !months[key]);
   const rangeStart = view === "month" ? month + "-01" : days[0];
@@ -156,7 +151,8 @@ export function EarningsCalendar({ today, bounds }: {
   }
   function hasCoverage(date: string) {
     const data = months[date.slice(0, 7)]?.data;
-    return date >= bounds.first && date <= bounds.last && (!data || (date >= data.from && date <= data.to));
+    return date >= bounds.first && date <= bounds.last && (!data ||
+      (date >= data.from && date <= data.to && (!data.coveredDates || data.coveredDates.includes(date))));
   }
 
   return (
@@ -174,7 +170,7 @@ export function EarningsCalendar({ today, bounds }: {
         </ToggleButtonGroup>
       </Stack>
       <Typography variant="body2" color="text.secondary">
-        Finnhub · Eastern Time · Upcoming dates may change
+        {provider && `${provider} · `}Eastern Time · Upcoming dates may change
       </Typography>
       {loading && <LinearProgress aria-label="Loading earnings" />}
       {failed && (
