@@ -74,6 +74,8 @@ correction release is pending; payment-provider testing and legacy route-audit m
 
 **Owner-approved addition:** [Independent Watchlist detail and preparation gates](watchlist-membership-feature-split-progress.md). Reconciled implementation is complete on current-release source, including analysis-history/indicator endpoints and compact list/stream transport. Runtime/owner acceptance remains pending and separate from the earlier QA inventory.
 
+Member-owned lists, the Add to watchlist picker, feature embedding and the sharing boundaries are tracked in the [Personal Watchlists first-release plan](personal-watchlists-first-release.md).
+
 **Status:** Local implementation and focused follow-up QA complete. The Discord partial-outage finding is fixed and the [follow-up QA](membership-follow-up-qa-2026-09-27.md) rerun passed. Payment-processor integration/verification remains a separate later goal. The owner authorized the first production release on 2026-09-28; current reconciliation and release evidence are recorded in the [production release progress](membership-production-release-progress.md).
 
 **QA corrections:** [Implementation and remaining acceptance](membership-and-subscription-qa-fixes-progress.md)

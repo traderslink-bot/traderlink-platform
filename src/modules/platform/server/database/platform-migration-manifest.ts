@@ -72,6 +72,7 @@ import { platformMultiProviderLoginMigration } from "./migrations/0166_platform_
 import { platformMembershipUnifiedEditorMigration } from "./migrations/0165_platform_membership_unified_editor";
 import { platformMembershipFeatureCopyMigration } from "./migrations/0157_platform_membership_feature_copy";
 import { platformMemberPrivateWatchlistsMigration } from "./migrations/0158_platform_member_private_watchlists";
+import { platformPrivateWatchlistNamedListsMigration } from "./migrations/0226_platform_private_watchlist_named_lists";
 import { platformWatchlistPremiumSupportResistanceMigration } from './migrations/0156_platform_watchlist_premium_support_resistance';
 import { platformWatchlistPremiumAccessControlsMigration } from "./migrations/0155_platform_watchlist_premium_access_controls";
 import { platformPremiumSwingPlanAuthorshipMigration } from "./migrations/0154_platform_premium_swing_plan_authorship";
@@ -801,6 +802,7 @@ export const platformMigrationFileEntries: readonly PlatformMigrationFileEntry[]
     Object.freeze({ sourcePath: "src/modules/platform/server/database/migrations/0222_watchlist_indicators_visibility.ts", migration: watchlistIndicatorsVisibilityMigration }),
     Object.freeze({ sourcePath: "src/modules/news/server/database/migrations/0227_news_article_ingestion_memberships.ts", migration: newsArticleIngestionMembershipsMigration }),
     Object.freeze({ sourcePath: "src/modules/platform/server/database/migrations/0232_platform_member_ai_analysis.ts", migration: memberAiAnalysisMigration }),
+    Object.freeze({ sourcePath: "src/modules/platform/server/database/migrations/0226_platform_private_watchlist_named_lists.ts", migration: platformPrivateWatchlistNamedListsMigration }),
   ]);
 
 export const platformMigrationManifest = validatePlatformMigrationManifest(
@@ -937,6 +939,7 @@ const managedTablesByMigrationId: Readonly<Record<string, readonly string[]>> =
     "0165_platform_membership_unified_editor": Object.freeze(["platform_notification_default_on", "platform_membership_page_plans", "platform_membership_discord_retained_access", "platform_membership_usage_carryovers", "platform_membership_editor_drafts", "platform_membership_editor_receipts", "platform_membership_plan_presentations", "platform_membership_feature_usage_anchors", "platform_membership_trial_lineage", "platform_membership_trial_terms"]),
 
     "0157_platform_membership_feature_copy": Object.freeze(["platform_membership_feature_copy"]),
+    "0226_platform_private_watchlist_named_lists": Object.freeze(["platform_private_watchlist_lists", "platform_private_watchlist_list_tickers", "platform_private_watchlist_list_preferences", "platform_private_watchlist_list_saves", "platform_private_watchlist_list_events"]),
     "0158_platform_member_private_watchlists": Object.freeze(["platform_watchlist_plan_policies", "platform_watchlist_plan_policy_plans", "platform_private_watchlist_entries", "platform_private_watchlist_operations", "platform_private_watchlist_plan_periods", "platform_private_watchlist_member_overrides"]),
     "0156_platform_watchlist_premium_support_resistance": Object.freeze(["platform_watchlist_levels_visibility","platform_watchlist_levels_visibility_audit"]),
     "0155_platform_watchlist_premium_access_controls": Object.freeze(["platform_watchlist_analysis_visibility", "platform_watchlist_analysis_visibility_audit"]),
