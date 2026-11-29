@@ -235,6 +235,10 @@ const server = createServer(async (request, response) => {
   const kind = wireKind ?? url.searchParams.get("kind") ?? "";
   if (!fullAccess && kind !== "profile") return reply(403, "{}");
   const key = url.searchParams.get(wireKind?"id":"key") ?? "";
+  if (kind === "listing-search") {
+    if (!store?.sharedListings) return reply(404, "{}");
+    return reply(200, JSON.stringify({ results: store.sharedListings.searchListings(key) }));
+  }
   if (kind === "scanner-roster" || kind === "shared-listings" || kind === "listing-sectors" || kind === "listing-sector") {
     if (!store?.sharedListings) return reply(404, "{}");
     if (kind === "listing-sector") {

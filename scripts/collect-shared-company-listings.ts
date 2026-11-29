@@ -1,4 +1,5 @@
 import { request } from "node:http";
+import { readArcaEtfDirectory } from "../src/modules/company/arca-etf-directory.mjs";
 import { isAbsolute } from "node:path";
 import { collectNasdaqUniverseUpload } from "../src/modules/scanner/live/server/nasdaq-universe-source";
 
@@ -15,13 +16,16 @@ async function sourceText(url: string, headers: HeadersInit) {
 async function main() {
   const [tradingDate, socketPath] = process.argv.slice(2);
   if (!tradingDate || !socketPath || !isAbsolute(socketPath)) throw Error("Supply a trading date and private gateway socket path");
-  let body: string | undefined;
+  const arca = readArcaEtfDirectory(tradingDate).catch(() => null);
+  let payload: Parameters<NonNullable<Parameters<typeof collectNasdaqUniverseUpload>[0]["shared"]>> | undefined;
   await collectNasdaqUniverseUpload({
     tradingDate,
-    shared(snapshot, upload) { body = JSON.stringify({ snapshot, upload }); },
+    shared(...snapshot) { payload = snapshot; },
   });
-  if (!body) throw Error("No complete shared listing snapshot");
-  const content = body;
+  if (!payload) throw Error("No complete shared listing snapshot");
+  const [snapshot, upload] = payload;
+  const arcaEtfs = await arca;
+  const content = JSON.stringify({ snapshot, upload, arcaEtfs });
   const publish = (path: string, content: string) => new Promise<string>((resolve, reject) => {
     const req = request({ socketPath, method: "POST", path, timeout: 15_000,
       headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(content) } }, response => {
@@ -50,7 +54,7 @@ async function main() {
       if (saved.changed) accepted++;
     }
   }
-  console.log(JSON.stringify({ snapshot: JSON.parse(result), noticesAccepted: accepted,
+  console.log(JSON.stringify({ snapshot: JSON.parse(result), noticesAccepted: accepted, arcaEtfsObserved: arcaEtfs?.listings.length ?? null,
     noticeFeedsAvailable: notices.filter(feed => feed.status === "fulfilled").length }));
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

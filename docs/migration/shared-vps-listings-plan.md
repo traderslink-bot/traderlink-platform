@@ -15,3 +15,9 @@ An isolated gateway rehearsal used the real collection path, saved its result to
 ## Nasdaq sectors
 
 The VPS master catalog stores each sector label supplied by the Nasdaq screener, including for listings above the Scanner cap. The authenticated gateway returns the distinct labels on current listings for the Scanner sector selector and provides a ticker lookup for Company Details. The Scanner CSV and saved filters accept these labels without an app-defined sector list. Existing database files gain a nullable sector column, populated by the next successful listing refresh.
+
+## NYSE Arca ETF search
+
+The VPS database stores a search directory for NYSE Arca ETFs from Nasdaq Trader's official other-listed file. The selector requires exchange code P, ETF flag Y and Test Issue N. The collector retains the prior successful ETF directory when the source is unavailable, stale, malformed or substantially incomplete. Arca ETFs are discoverable by ticker and fund name without a market cap.
+
+The authenticated Company Data Gateway serves `GET /company-data?kind=listing-search&key=<query>` as `{ results: [{ symbol, name, exchange, securityType }] }`, with at most 20 results. Arca search results carry exchange `ARCA` and security type `ETF`. Shared Charts owns the app search UI and authenticated proxy. The Scanner upload, Company worker roster, candle archive enrollment, and provider paths are unchanged. Owner approval is required before installation or release.

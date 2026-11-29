@@ -27,7 +27,7 @@ export async function startSharedListingWriter(path, store) {
         buffers.push(chunk);
       }
       const payload = JSON.parse(Buffer.concat(buffers).toString("utf8"));
-      const changed = request.url === "/publish" ? store.publish(payload.snapshot, payload.upload) :
+      const changed = request.url === "/publish" ? store.publish(payload.snapshot, payload.upload, payload.arcaEtfs) :
         store.recordOfficialAction(payload);
       return reply(200, { changed });
     } catch {

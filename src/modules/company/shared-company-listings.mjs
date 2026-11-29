@@ -14,6 +14,9 @@ export function openSharedCompanyListings(db, transaction) {
       PRIMARY KEY(exchange,symbol)
     ) STRICT;
     CREATE INDEX IF NOT EXISTS shared_company_listing_symbol ON shared_company_listings(symbol);
+    CREATE TABLE IF NOT EXISTS shared_arca_etfs (
+      symbol TEXT PRIMARY KEY, name TEXT NOT NULL, source_date TEXT NOT NULL
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS shared_company_listing_events (
       exchange TEXT NOT NULL, symbol TEXT NOT NULL, event TEXT NOT NULL, observed_at TEXT NOT NULL,
       related_exchange TEXT, related_symbol TEXT, effective_date TEXT, source_url TEXT,
@@ -35,10 +38,27 @@ export function openSharedCompanyListings(db, transaction) {
     ON CONFLICT(exchange,symbol) DO UPDATE SET name=excluded.name, market_cap=excluded.market_cap,
       security_type=excluded.security_type,last_observed=excluded.last_observed,state='listed',sector=excluded.sector
   `);
+  const arcaState = db.prepare("SELECT count(*) AS count, max(source_date) AS source_date FROM shared_arca_etfs");
+  const clearArca = db.prepare("DELETE FROM shared_arca_etfs");
+  const saveArca = db.prepare("INSERT INTO shared_arca_etfs VALUES (?,?,?)");
+  const search = db.prepare(`
+    WITH searchable AS (
+      SELECT symbol, name, exchange, security_type AS securityType
+      FROM shared_company_listings s WHERE state='listed'
+        AND NOT EXISTS (SELECT 1 FROM shared_arca_etfs a WHERE a.symbol=s.symbol)
+      UNION ALL
+      SELECT a.symbol, a.name, 'ARCA', 'ETF' FROM shared_arca_etfs a
+    )
+    SELECT symbol, name, exchange, securityType FROM searchable
+    WHERE symbol LIKE ?1 ESCAPE '!' OR name LIKE ?2 ESCAPE '!'
+    ORDER BY CASE WHEN symbol = ?3 COLLATE NOCASE THEN 0 WHEN symbol LIKE ?1 ESCAPE '!' THEN 1
+                  WHEN name = ?3 COLLATE NOCASE THEN 2 WHEN name LIKE ?1 ESCAPE '!' THEN 3 ELSE 4 END, symbol, exchange
+    LIMIT 20
+  `);
   const setState = db.prepare("UPDATE shared_company_listings SET state=? WHERE exchange=? AND symbol=?");
   const event = db.prepare("INSERT OR IGNORE INTO shared_company_listing_events VALUES (?,?,?,?,?,?,?,?)");
   return {
-    publish(snapshot, upload) {
+    publish(snapshot, upload, arcaEtfs) {
       if (snapshot.source !== "https://api.nasdaq.com/api/screener/stocks" ||
           snapshot.currency !== "USD" || !day.test(snapshot.tradingDate) ||
           !Number.isFinite(Date.parse(snapshot.observedAtUtc)) ||
@@ -84,6 +104,18 @@ export function openSharedCompanyListings(db, transaction) {
               snapshot.observedAtUtc, null, null, null, null);
           }
         }
+        if (arcaEtfs && day.test(arcaEtfs.sourceDate) && arcaEtfs.sourceDate <= snapshot.tradingDate &&
+            Array.isArray(arcaEtfs.listings) && arcaEtfs.listings.length > 0 && arcaEtfs.listings.length <= 10_000) {
+          const prior = arcaState.get();
+          const symbols = new Set(arcaEtfs.listings.map(row => row?.symbol));
+          if ((!prior.source_date || prior.source_date <= arcaEtfs.sourceDate) &&
+              arcaEtfs.listings.length >= prior.count * 0.8 && symbols.size === arcaEtfs.listings.length &&
+              arcaEtfs.listings.every(row => typeof row?.symbol === "string" && ticker.test(row.symbol) &&
+                typeof row.name === "string" && row.name.length <= 300 && row.name.trim())) {
+            clearArca.run();
+            for (const row of arcaEtfs.listings) saveArca.run(row.symbol, row.name, arcaEtfs.sourceDate);
+          }
+        }
         saveSnapshot.run(snapshot.observedAtUtc, snapshot.tradingDate, JSON.stringify(upload));
         return true;
       });
@@ -109,6 +141,12 @@ export function openSharedCompanyListings(db, transaction) {
         if (effective && effectiveDate >= listing.last_observed.slice(0, 10)) setState.run(kind, exchange, symbol);
         return true;
       });
+    },
+    searchListings(query) {
+      const term = query.trim();
+      if (!term || term.length > 64 || /[\p{Cc}\p{Cf}]/u.test(term)) return [];
+      const escaped = term.replace(/[!%_]/gu, character => "!" + character);
+      return search.all(escaped + "%", "%" + escaped + "%", term);
     },
     readSector: symbol => listingSector.get(symbol)?.sector ?? null,
     readSectors: () => sectors.all().map(row => row.sector),
