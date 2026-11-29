@@ -1,0 +1,13 @@
+# Shared VPS company listings
+
+The VPS Company Data Gateway remains the sole writer to the Company Details SQLite database. An optional private Unix socket accepts complete shared listing snapshots collected from the Nasdaq screener for Nasdaq, NYSE, and NYSE American. The same capture produces the existing Scanner upload through its unchanged eligibility checks, cap ceiling, and security classification. The full catalog retains larger companies and rows with unknown caps. When enabled, Company Details background refreshes take their larger-stock roster from this catalog.
+
+The catalog keeps first and last observation, exchange and name, and a history of changes. A missing row becomes unconfirmed only after complete exchange coverage. A ticker on a different exchange creates a transfer observation. Official action evidence can record effective dates and related symbols or exchanges. The collector also checks the Nasdaq pending list and NYSE delisting notices. Pending notices and suspensions have separate states. Incomplete source responses leave the last accepted catalog and Scanner roster available, and a large drop in an exchange's normal population is rejected for review.
+
+Railway can opt in to fetching the authenticated dated Scanner upload from the VPS. It still uses its production universe validation and publication path. Failed or wrong-date reads retain the last validated roster. The writer socket and Railway reader are disabled by default. The candidate must be integrated against the installed VPS gateway before release, preserving the separately approved Stock Analysis writer configuration.
+
+## Comparison
+
+The live Railway roster for Friday, November 27, 2026 contained 2,454 tickers. A fresh Nasdaq capture on Sunday, November 29 contained 6,979 listings and produced 2,451 Scanner tickers. Every candidate ticker was in the Railway roster. DMAC was still present in the listing catalog at $593,340,027 and exceeded the Scanner cap. HCTI and VVOS were absent from the new Nasdaq snapshot. Company 8-K filings described Nasdaq suspension decisions for both companies. These are cross-date results. Repeat on the same trading date before changing the production Scanner input.
+
+An isolated gateway rehearsal used the real collection path, saved its result to a disposable SQLite database, collected both exchange notice feeds, and read the catalog and Scanner upload through authenticated HTTP. Older-date requests and the profile-only token were rejected. The live VPS database and Railway remain outside this local batch.
