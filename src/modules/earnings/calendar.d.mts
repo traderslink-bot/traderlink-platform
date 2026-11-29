@@ -1,0 +1,23 @@
+export type CalendarView = "month" | "week" | "day";
+export type EarningsTiming = "before" | "during" | "after" | null;
+export type EarningsEvent = {
+  symbol: string;
+  date: string;
+  timing: EarningsTiming;
+  quarter: number | null;
+  year: number | null;
+  epsEstimate: number | null;
+  epsActual: number | null;
+  revenueEstimate: number | null;
+  revenueActual: number | null;
+};
+export type EarningsRange = { from: string; to: string };
+export type EarningsMonth = EarningsRange & { events: EarningsEvent[] };
+export function earningsToday(now?: Date): string;
+export function addDays(day: string, amount: number): string;
+export function shiftMonth(month: string, amount: number): string;
+export function calendarBounds(now?: Date): { first: string; last: string };
+export function earningsMonthRange(month: string, now?: Date): EarningsRange | null;
+export function firstWeekDay(day: string): string;
+export function calendarDays(day: string, view: CalendarView): string[];
+export function normalizeEarnings(payload: unknown, range: EarningsRange): EarningsMonth;
