@@ -1,5 +1,5 @@
 import type { UniverseStock, UniverseUpload } from "../contracts";
-import { ListingHistory, type ExchangeCoverage, type ListingObservation } from "./listing-history";
+import { ListingHistory, type ExchangeCoverage, type ListingObservation, type ListingSnapshot } from "./listing-history";
 import { scannerSector } from "../sectors";
 import { scannerUniverseSymbolEligible, validateUniverseUpload } from "../universe-validation";
 import { readNasdaqSecurityTypes } from "./nasdaq-security-types";
