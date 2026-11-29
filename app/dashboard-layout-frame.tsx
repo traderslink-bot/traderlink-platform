@@ -37,7 +37,7 @@ import {
 } from "@/src/modules/platform/server/database/platform-migration-contract";
 import { stockScreenersEnabled } from "@/src/modules/stock-screeners/service";
 import { hasWatchlistDashboardNavigationAccess } from "@/src/modules/watchlist/server/access/watchlist-dashboard-navigation-access";
-import { canOpenBrokerWorkspace, hasStockScreenersDashboardAccess, readMarketToolsDashboardAccess } from "@/src/modules/market-data/server/market-tools-dashboard-access";
+import { canOpenBrokerWorkspace, hasStockScreenersDashboardAccess, isTradingWorkspaceReviewAccount, readMarketToolsDashboardAccess } from "@/src/modules/market-data/server/market-tools-dashboard-access";
 import { hasChartsDashboardAccess } from "@/src/modules/market-data/server/chart-dashboard-access";
 import { hasCandleHistoryOwnerAccess } from "@/src/modules/market-data/server/candle-history-owner";
 import { readWorkspaceMarketSettings } from "@/src/modules/market-data/server/workspace-market-settings-store";
@@ -295,6 +295,7 @@ async function TraderLinkPlatformDashboardFrameContent({
           scannerDashboardAccess={marketToolsAccess.scanner}
           screenersDashboardAccess={screenersDashboardAccess}
           chartsDashboardAccess={chartsDashboardAccess}
+          earningsDashboardAccess={isTradingWorkspaceReviewAccount(identity)}
           tradingWorkspaceDashboardAccess={marketToolsAccess.tradingWorkspace}
           brokerWorkspaceAccess={brokerWorkspaceAccess}
           tradingWorkspaceAdminAccess={tradingWorkspaceAdminAccess}
