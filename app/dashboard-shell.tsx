@@ -405,6 +405,7 @@ function DashboardShellContent({
   scannerDashboardAccess = false,
   screenersDashboardAccess = false,
   chartsDashboardAccess = false,
+  earningsDashboardAccess = false,
   tradingWorkspaceDashboardAccess = false,
   brokerWorkspaceAccess = false,
   tradingWorkspaceAdminAccess = false,
@@ -426,6 +427,7 @@ function DashboardShellContent({
   scannerDashboardAccess?: boolean;
   screenersDashboardAccess?: boolean;
   chartsDashboardAccess?: boolean;
+  earningsDashboardAccess?: boolean;
   tradingWorkspaceDashboardAccess?: boolean;
   brokerWorkspaceAccess?: boolean;
   tradingWorkspaceAdminAccess?: boolean;
@@ -558,6 +560,7 @@ function DashboardShellContent({
               (item.href !== "/admin/trading-workspace" || tradingWorkspaceAdminAccess) &&
               (item.href !== "/screeners" || screenersDashboardAccess) &&
               (item.href !== "/charts" || chartsDashboardAccess) &&
+              (item.href !== "/earnings" || earningsDashboardAccess) &&
               (item.href !== "/admin/watchlist" || watchlistAdminNavigationAccess) &&
               (item.href !== "/admin/scanners" || watchlistAdminNavigationAccess) &&
               (item.href !== "/market-data" || ownerMarketDataAccess) &&

@@ -1,3 +1,4 @@
+import { earningsMonthRange, normalizeEarnings } from "../src/modules/earnings/calendar.mjs";
 import { companyWireResource, encodeCompanyData } from '../src/modules/company/company-data-wire.mjs';
 import { createHash, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -85,6 +86,12 @@ function providerRequest(kind, key) {
     return [`https://data.sec.gov/submissions/${key}`, secHeaders, 3600];
   if (kind === "facts" && /^CIK\d{10}\.json$/.test(key))
     return [`https://data.sec.gov/api/xbrl/companyfacts/${key}`, secHeaders, 86400];
+  if (kind === "earnings") {
+    const range = earningsMonthRange(key);
+    if (!range) return;
+    return [`https://finnhub.io/api/v1/calendar/earnings?${new URLSearchParams(range)}`,
+      { "X-Finnhub-Token": config.finnhubToken ?? "" }, 120, range];
+  }
   if (!/^[A-Z][A-Z0-9.-]{0,14}$/.test(key)) return;
   if (kind === "profile" || kind === "metrics") {
     const endpoint = kind === "profile" ? `profile2?symbol=${key}` : `metric?symbol=${key}&metric=all`;
@@ -96,9 +103,9 @@ function providerRequest(kind, key) {
 async function readProvider(kind, key, fresh = false, background = false) {
   const provider = providerRequest(kind, key);
   if (!provider) return {status:400, data:"{}"};
-  const isFinnhub = kind === "profile" || kind === "metrics";
+  const isFinnhub = kind === "profile" || kind === "metrics" || kind === "earnings";
   if (isFinnhub && !config.finnhubToken) return {status:503, data:"{}"};
-  const [target, headers, ttl] = provider;
+  const [target, headers, ttl, range] = provider;
   const lane = isFinnhub ? "finnhub" : "sec";
   const now = Date.now();
   if (!background) foregroundUntil[lane] = now + 10_000;
@@ -123,7 +130,7 @@ async function readProvider(kind, key, fresh = false, background = false) {
       if (!result || result.status === 429) return { status: 503, data: "{}", bytes: 2 };
       if (!result.ok) return { status: 502, data: "{}", bytes: 2 };
       const payload = await result.json();
-      const data = JSON.stringify(payload);
+      const data = JSON.stringify(range ? normalizeEarnings(payload, range) : payload);
       const bytes = Buffer.byteLength(data);
       if (bytes > 16 * 1024 * 1024) return { status: 502, data: "{}", bytes: 2 };
       if (kind === "profile" && store) {
