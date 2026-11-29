@@ -235,9 +235,14 @@ const server = createServer(async (request, response) => {
   const kind = wireKind ?? url.searchParams.get("kind") ?? "";
   if (!fullAccess && kind !== "profile") return reply(403, "{}");
   const key = url.searchParams.get(wireKind?"id":"key") ?? "";
-  if (kind === "scanner-roster" || kind === "shared-listings") {
+  if (kind === "scanner-roster" || kind === "shared-listings" || kind === "listing-sectors" || kind === "listing-sector") {
     if (!store?.sharedListings) return reply(404, "{}");
-    const body = kind === "shared-listings" ? store.sharedListings.readListings() : store.sharedListings.readScannerUpload();
+    if (kind === "listing-sector") {
+      if (!/^[A-Z][A-Z0-9.-]{0,15}$/u.test(key)) return reply(400, "{}");
+      return reply(200, JSON.stringify({ sector: store.sharedListings.readSector(key) }));
+    }
+    const body = kind === "listing-sectors" ? store.sharedListings.readSectors()
+      : kind === "shared-listings" ? store.sharedListings.readListings() : store.sharedListings.readScannerUpload();
     if (!body || (kind === "scanner-roster" && key !== body.tradingDate)) return reply(404, "{}");
     return reply(200, JSON.stringify(body));
   }

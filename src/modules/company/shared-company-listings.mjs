@@ -10,7 +10,7 @@ export function openSharedCompanyListings(db, transaction) {
     ) STRICT;
     CREATE TABLE IF NOT EXISTS shared_company_listings (
       exchange TEXT NOT NULL, symbol TEXT NOT NULL, name TEXT, market_cap REAL, security_type TEXT,
-      first_observed TEXT NOT NULL, last_observed TEXT NOT NULL, state TEXT NOT NULL,
+      first_observed TEXT NOT NULL, last_observed TEXT NOT NULL, state TEXT NOT NULL, sector TEXT,
       PRIMARY KEY(exchange,symbol)
     ) STRICT;
     CREATE INDEX IF NOT EXISTS shared_company_listing_symbol ON shared_company_listings(symbol);
@@ -20,14 +20,20 @@ export function openSharedCompanyListings(db, transaction) {
       PRIMARY KEY(exchange,symbol,event,observed_at)
     ) STRICT;
   `);
+  if (!db.prepare("PRAGMA table_info(shared_company_listings)").all().some(column => column.name === "sector")) {
+    db.exec("ALTER TABLE shared_company_listings ADD COLUMN sector TEXT");
+  }
+  const sectors = db.prepare("SELECT DISTINCT sector FROM shared_company_listings WHERE state='listed' AND sector IS NOT NULL ORDER BY sector COLLATE NOCASE");
+  const listingSector = db.prepare("SELECT sector FROM shared_company_listings WHERE symbol=? AND state='listed'");
   const newest = db.prepare("SELECT * FROM shared_company_listing_snapshots ORDER BY observed_at DESC LIMIT 1");
   const saveSnapshot = db.prepare("INSERT INTO shared_company_listing_snapshots VALUES (?,?,?)");
   const catalog = db.prepare("SELECT * FROM shared_company_listings ORDER BY exchange,symbol");
   const current = db.prepare("SELECT * FROM shared_company_listings WHERE exchange=? AND symbol=?");
   const saveListing = db.prepare(`
-    INSERT INTO shared_company_listings VALUES (?,?,?,?,?,?,?,'listed')
+    INSERT INTO shared_company_listings (exchange,symbol,name,market_cap,security_type,first_observed,last_observed,state,sector)
+    VALUES (?,?,?,?,?,?,?,'listed',?)
     ON CONFLICT(exchange,symbol) DO UPDATE SET name=excluded.name, market_cap=excluded.market_cap,
-      security_type=excluded.security_type,last_observed=excluded.last_observed,state='listed'
+      security_type=excluded.security_type,last_observed=excluded.last_observed,state='listed',sector=excluded.sector
   `);
   const setState = db.prepare("UPDATE shared_company_listings SET state=? WHERE exchange=? AND symbol=?");
   const event = db.prepare("INSERT OR IGNORE INTO shared_company_listing_events VALUES (?,?,?,?,?,?,?,?)");
@@ -72,7 +78,7 @@ export function openSharedCompanyListings(db, transaction) {
         for (const row of bySymbol.values()) {
           const previous = current.get(row.exchange, row.symbol);
           saveListing.run(row.exchange, row.symbol, row.name, row.marketCapUsd, row.securityType,
-            snapshot.observedAtUtc, snapshot.observedAtUtc);
+            snapshot.observedAtUtc, snapshot.observedAtUtc, row.sector ?? null);
           if (!previous || previous.state !== "listed") {
             event.run(row.exchange, row.symbol, previous ? "reappeared" : "first-observed",
               snapshot.observedAtUtc, null, null, null, null);
@@ -104,6 +110,8 @@ export function openSharedCompanyListings(db, transaction) {
         return true;
       });
     },
+    readSector: symbol => listingSector.get(symbol)?.sector ?? null,
+    readSectors: () => sectors.all().map(row => row.sector),
     readListings: () => catalog.all(),
     readBackgroundRoster() {
       if (!newest.get()) throw Error("No validated shared listing snapshot");

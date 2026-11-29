@@ -30,7 +30,7 @@ const request=vi.fn(async(input:string|URL|Request)=>{
   ].join("\n"));
   const exchange=url.searchParams.get("exchange");
   const nyseRows = ["NYSEA", "NYSEC", "NYSEO"].map(symbol => ({ symbol, marketCap: "90000000" }));
-  return Response.json({data:{rows:exchange==="nasdaq"?[...rows,{symbol:"BLZE",marketCap:"458060000.00",sector:"Technology"},{symbol:"ABCDW",marketCap:"9000000"},{symbol:"TOOBIG",marketCap:"600000000"}]:exchange==="nyse"?nyseRows:[{symbol:"GPUS",marketCap:"49699568",sector:"N/A"}]}});
+  return Response.json({data:{rows:exchange==="nasdaq"?[...rows,{symbol:"BLZE",marketCap:"458060000.00",sector:"Technology"},{symbol:"ABCDW",marketCap:"9000000"},{symbol:"TOOBIG",marketCap:"600000000",sector:"New Nasdaq Sector"}]:exchange==="nyse"?nyseRows:[{symbol:"GPUS",marketCap:"49699568",sector:"N/A"}]}});
 });
 
 describe("Nasdaq scanner universe source",()=>{
@@ -86,6 +86,7 @@ describe("Nasdaq scanner universe source",()=>{
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { UniverseStore } from "./universe-store";
 import { ListingHistory, listingCapBand } from "./listing-history";
 import { parseNasdaqSecurityTypes } from "./nasdaq-security-types";
 
@@ -140,4 +141,27 @@ it("recognizes actual listing descriptions without treating the underlying stock
   const result=parseNasdaqSecurityTypes(["Symbol|Security Name|Market Category|Test Issue|Financial Status|Round Lot Size|ETF|NextShares",
     ...names.map((name,i)=>`T${i}|${name}|Q|N|N|100|N|N`),"File Creation Time: 1127202621:33|||||||"].join("\n"),"nasdaqlisted","2026-11-27");
   expect([...result.values()]).toEqual(["WARRANT","PREFERRED","CLOSED_END_FUND","NOTE","COMMON","DEPOSITARY","ORDINARY",undefined,undefined]);
+});
+
+it("keeps Nasdaq sector labels through Scanner storage and in the uncapped master snapshot", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "scanner-sector-"));
+  const label = 'Industrial, "Specialized"';
+  try {
+    const upstream = async (input: RequestInfo | URL) => {
+      const response = await request(input);
+      if (new URL(String(input)).searchParams.get("exchange") !== "nasdaq") return response;
+      const payload = await response.json();
+      payload.data.rows[0].sector = label;
+      return Response.json(payload);
+    };
+    const capture = vi.fn();
+    const tradingDate = "2026-11-03";
+    const upload = await collectNasdaqUniverseUpload({ tradingDate, request: upstream, now: () => NOW, shared: capture });
+    expect(capture.mock.calls[0][0].listings).toContainEqual(expect.objectContaining({symbol: "TOOBIG", sector: "New Nasdaq Sector"}));
+    const store = new UniverseStore(dir);
+    await store.import(upload, NOW);
+    expect((await store.read(tradingDate))?.stocks.find(stock => stock.symbol === "T0")?.sector).toBe(label);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

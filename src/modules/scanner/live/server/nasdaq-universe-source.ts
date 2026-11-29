@@ -1,7 +1,7 @@
 import type { UniverseStock, UniverseUpload } from "../contracts";
 import { ListingHistory, type ExchangeCoverage, type ListingObservation, type ListingSnapshot } from "./listing-history";
 import { scannerSector } from "../sectors";
-import { scannerUniverseSymbolEligible, validateUniverseUpload } from "../universe-validation";
+import { encodeUniverseCsvCell, scannerUniverseSymbolEligible, validateUniverseUpload } from "../universe-validation";
 import { readNasdaqSecurityTypes } from "./nasdaq-security-types";
 import { coalescedMetadata } from "./coalesced-cache";
 
@@ -43,15 +43,15 @@ async function rowsFor(exchange:"NASDAQ"|"NYSE"|"AMEX",request:typeof fetch, mar
     seen.add(symbol);
     const validCap = typeof cap === "number" && Number.isFinite(cap) && cap > 0 && cap <= Number.MAX_SAFE_INTEGER;
     if (!validCap) coverage.missingCap++;
+    const sector = scannerSector(value.sector);
     const listing = { symbol, exchange, name: typeof value.name === "string" ? value.name : null,
-      marketCapUsd: validCap ? cap : null, securityType: null };
+      marketCapUsd: validCap ? cap : null, sector: sector ?? null, securityType: null };
     allListings.push(listing);
     if (validCap && cap > 2_000_000_000) coverage.aboveCeiling++;
     else listings.push(listing);
     if(!scannerUniverseSymbolEligible(symbol)||!validCap||cap>marketCapCeiling)continue;
     const marketCapAtCollection=Math.round(cap);
     if(!Number.isSafeInteger(marketCapAtCollection)||marketCapAtCollection<=0)continue;
-    const sector = scannerSector(value.sector);
     stocks.push({symbol,exchange,marketCapAtCollection,...(sector ? { sector } : {})});
   }
   return {stocks,listings,allListings,coverage};
@@ -110,7 +110,7 @@ export async function collectNasdaqUniverseUpload(input:Readonly<{tradingDate:st
   const stocks = mergeStocks(batches.map(batch=>batch.stocks));
   if(stocks.length<100||stocks.length>4000)throw Error("scanner_nasdaq_universe_population_invalid");
   const upload:UniverseUpload = {tradingDate:input.tradingDate,csv:["symbol,exchange,market_cap,sector,security_type",...stocks.map(stock=>
-    [stock.symbol, stock.exchange, stock.marketCapAtCollection, stock.sector ?? "", securityTypes.get(stock.exchange + "/" + stock.symbol) ?? ""].join(","),
+    [stock.symbol, stock.exchange, stock.marketCapAtCollection, encodeUniverseCsvCell(stock.sector ?? ""), securityTypes.get(stock.exchange + "/" + stock.symbol) ?? ""].join(","),
   )].join("\n"),metadata:{
     completeness_status:"complete",source_url:SOURCE_URL,collection_started_at_utc:new Date(started).toISOString(),collection_finished_at_utc:new Date(finished).toISOString(),
     displayed_total:stocks.length,extracted_unique_count:stocks.length,applied_filters:{exchanges:["NASDAQ","NYSE","AMEX"],market_cap_max:MAX_MARKET_CAP},
@@ -123,17 +123,32 @@ export async function collectNasdaqUniverseUpload(input:Readonly<{tradingDate:st
   return input.history?.uploadForDate(input.tradingDate) ?? upload;
 }
 
-export async function readSharedScannerRoster(tradingDate: string, environment: NodeJS.ProcessEnv, request = fetch) {
+async function readSharedListingData(kind: "scanner-roster" | "listing-sectors" | "listing-sector", key: string, environment: NodeJS.ProcessEnv, request: typeof fetch) {
   const { TRADERLINK_COMPANY_DATA_GATEWAY_URL: base, TRADERLINK_COMPANY_DATA_GATEWAY_TOKEN: token } = environment;
   if (!base || !token) throw Error("Shared Scanner roster is not configured");
   const url = new URL(base);
   if (url.protocol !== "https:" || url.username || url.password || url.hash || url.search) throw Error("Invalid shared Scanner roster URL");
   url.pathname = url.pathname.replace(/\/company-data\/?$/u, "").replace(/\/$/u, "") + "/company-data";
-  url.search = new URLSearchParams({ kind: "scanner-roster", key: tradingDate }).toString();
+  url.search = new URLSearchParams({ kind, key }).toString();
   const result = await request(url, { headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10_000) });
+    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(kind === "scanner-roster" ? 10_000 : 2500) });
   if (!result.ok) throw Error("Shared Scanner roster unavailable");
-  const upload: UniverseUpload = await result.json();
+  return result.json();
+}
+
+export async function readSharedListingSectors(environment: NodeJS.ProcessEnv, request = fetch): Promise<string[]> {
+  const labels: unknown = await readSharedListingData("listing-sectors", "", environment, request);
+  if (!Array.isArray(labels) || labels.some(label => !scannerSector(label))) throw Error("Invalid shared listing sectors");
+  return labels;
+}
+
+export async function readSharedListingSector(symbol: string, environment: NodeJS.ProcessEnv, request = fetch) {
+  const data = await readSharedListingData("listing-sector", symbol, environment, request);
+  return scannerSector(data?.sector);
+}
+
+export async function readSharedScannerRoster(tradingDate: string, environment: NodeJS.ProcessEnv, request = fetch) {
+  const upload: UniverseUpload = await readSharedListingData("scanner-roster", tradingDate, environment, request);
   if (upload.tradingDate !== tradingDate) throw Error("Shared Scanner roster trading date mismatch");
   return upload;
 }

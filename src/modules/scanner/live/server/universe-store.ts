@@ -6,7 +6,7 @@ import type { DailyUniverse, UniverseUpload } from "../contracts";
 import { importDailyUniverse } from "../universe";
 import { scannerSector } from "../sectors";
 import { scannerSecurityType } from "../security-types";
-import { MAX_UNIVERSE_MARKET_CAP, MAX_UNIVERSE_ROWS, parseUniverseCsv, scannerUniverseSymbolEligible, validDate, validateUniverseUpload } from "../universe-validation";
+import { encodeUniverseCsvCell, MAX_UNIVERSE_MARKET_CAP, MAX_UNIVERSE_ROWS, parseUniverseCsv, scannerUniverseSymbolEligible, validDate, validateUniverseUpload } from "../universe-validation";
 
 const MAX_RECORD_BYTES = 2_000_000;
 const writers = new Map<string,Promise<unknown>>();
@@ -28,7 +28,7 @@ function decodeDaily(value: unknown, date: string): DailyUniverse {
     if (stock.sector !== undefined && !sector) throw Error("scanner_universe_storage_invalid");
     const securityType = scannerSecurityType(stock.securityType);
     if (stock.securityType !== undefined && !securityType) throw Error("scanner_universe_storage_invalid");
-    return `${stock.symbol},${stock.exchange},${stock.marketCapAtCollection},${sector ?? ""},${securityType ?? ""}`;
+    return `${stock.symbol},${stock.exchange},${stock.marketCapAtCollection},${encodeUniverseCsvCell(sector ?? "")},${securityType ?? ""}`;
   })].join("\n");
   try {
     return { ...(value as DailyUniverse), stocks: parseUniverseCsv(csv).filter(stock=>scannerUniverseSymbolEligible(stock.symbol)) };

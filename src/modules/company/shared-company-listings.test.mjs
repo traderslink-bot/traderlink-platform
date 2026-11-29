@@ -17,16 +17,29 @@ const upload = date => ({ tradingDate: date, metadata: { completeness_status: "c
 test("keeps the last good roster and distinguishes transfers, missing rows and verified actions", () => {
   const db = new DatabaseSync(":memory:");
   try {
+    db.exec(`CREATE TABLE shared_company_listings (
+      exchange TEXT NOT NULL, symbol TEXT NOT NULL, name TEXT, market_cap REAL, security_type TEXT,
+      first_observed TEXT NOT NULL, last_observed TEXT NOT NULL, state TEXT NOT NULL,
+      PRIMARY KEY(exchange,symbol)
+    ) STRICT`);
     const store = openSharedCompanyListings(db, operation => {
       db.exec("BEGIN");
       try { const result=operation(); db.exec("COMMIT"); return result; }
       catch(error) { db.exec("ROLLBACK"); throw error; }
     });
     const start = "2026-11-27", next = "2026-11-30";
-    assert.equal(store.publish(snapshot(start,first),upload(start)),true);
+    assert.equal(store.publish(snapshot(start,first.map(row => ({
+      ...row, sector: row.symbol === "OLD" ? "Previous sector" : null,
+    }))),upload(start)),true);
+    assert.deepEqual(store.readSectors(), ["Previous sector"]);
     assert.throws(() => store.publish(snapshot(next,latest,true),upload(next)),/Incomplete/);
     assert.equal(store.readScannerUpload().tradingDate,start);
-    assert.equal(store.publish(snapshot(next,latest),upload(next)),true);
+    assert.equal(store.publish(snapshot(next,latest.map(row => ({
+      ...row, sector: row.symbol === "NEW" ? "New Nasdaq Sector" : null,
+    }))),upload(next)),true);
+    assert.deepEqual(store.readSectors(), ["New Nasdaq Sector"]);
+    assert.equal(store.readSector("NEW"), "New Nasdaq Sector");
+    assert.equal(store.readSector("OLD"), null);
     const status = (exchange,symbol) => store.readListings().find(row => row.exchange===exchange && row.symbol===symbol).state;
     assert.equal(status("NASDAQ","OLD"),"unconfirmed");
     assert.equal(status("NASDAQ","MOVE"),"transfer-observed");

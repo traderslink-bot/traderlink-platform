@@ -6,7 +6,7 @@ import type { ScannerSecurityType } from "../security-types";
 
 export type ListingObservation = {
   symbol: string; exchange: UniverseStock["exchange"]; name: string | null;
-  marketCapUsd: number | null; securityType: ScannerSecurityType | null;
+  sector?: string | null; marketCapUsd: number | null; securityType: ScannerSecurityType | null;
 };
 export type ExchangeCoverage = {
   exchange: UniverseStock["exchange"]; status: "complete" | "unavailable"; received: number;

@@ -22,7 +22,6 @@ import { builtInScanChoices, builtInScanForChoice, livePresetChoices, originalBu
 import { scannerSetupStudies } from "@/src/modules/scanner/custom/setup-details";
 import { DashboardPanel } from "@/app/dashboard-template";
 import type { PressReleaseArticle } from "@/src/modules/news/contracts/press-release-dashboard-contracts";
-import { SCANNER_SECTORS } from "@/src/modules/scanner/live/sectors";
 import { SCANNER_SECURITY_TYPES, scannerSecurityType } from "@/src/modules/scanner/live/security-types";
 import { SCANNER_OPENING_RANGE_MINUTES } from "@/src/modules/scanner/live/contracts";
 import type { ChartTimeframe } from "@/src/modules/scanner/alpaca/candles";
@@ -95,7 +94,7 @@ function toDraft(definition:ScanDefinition): DraftState {
       ...((indicator.kind==="priceEma"||indicator.kind==="priceSma")?{against:"close" as const,period:String(indicator.period)}:{}),
       ...(indicator.kind==="rsi"?{period:String(indicator.period),level:String(indicator.level)}:{}),
     }:undefined;
-    return { ...base,id:crypto.randomUUID(),custom, ...(selection ? {selection:selection.join((rule.metric === "listingIndustry" || rule.metric === "prHeadline" || rule.metric === "recentFiling") ? "; " : ", ")} : {}), minimum:draftValue(rule.minimum),minutes:String(rule.minutes??5),
+    return { ...base,id:crypto.randomUUID(),custom, ...(selection ? {selection:selection.join((rule.metric === "listingIndustry" || rule.metric === "prHeadline" || rule.metric === "recentFiling") ? "; " : rule.metric === "listingSector" ? "\n" : ", ")} : {}), minimum:draftValue(rule.minimum),minutes:String(rule.minutes??5),
       ...(rule.metric==="pressRelease"&&maximum!==null
         ? savedReleaseWindow(maximum)
         : {maximum:draftValue(maximum)})};
@@ -144,7 +143,7 @@ function summarizeRule(rule: Draft) {
       .filter(Boolean).join(", ") || "Trading session · Select sessions";
   }
   if (isScanSelectionMetric(rule.metric)) {
-    return SCAN_METRICS[rule.metric].label + " · " + (rule.selection?.trim() || "Set value");
+    return SCAN_METRICS[rule.metric].label + " · " + (rule.selection?.trim().replaceAll("\n", ", ") || "Set value");
   }
   if(rule.metric==="crossReference" && rule.reference)return "1m close crosses "+(rule.direction==="down"?"below ":"above ")+crossReferences[rule.reference];
   if(rule.metric==="candlePattern" && rule.pattern)return [rule.studyFrame,scanPatterns[rule.pattern],rule.period+" bars"].join(" · ");
@@ -177,7 +176,7 @@ function parseDraft(draft:DraftState) {
     const parseRules=(rules:Draft[])=>rules.flatMap<ScanRule>(({ minimum, maximum, minutes, releaseUnit, releaseHours, custom, selection, ...rule }) => {
       if (isScanSelectionMetric(rule.metric)) {
         const separator = (rule.metric === "listingIndustry" || rule.metric==="prHeadline" || rule.metric==="recentFiling") ? /[;\n]+/
-          : rule.metric === "listingSector" ? /[,\n]+/ : /[ ,\n]+/;
+          : rule.metric === "listingSector" ? /\n+/ : /[ ,\n]+/;
         return [{ ...rule, minimum: null, maximum: null, selection: (selection ?? "").split(separator).filter(Boolean) }];
       }
       if(custom){
@@ -244,10 +243,11 @@ function takeReturnState(key: string) {
   }
 }
 
-export function CustomScannersClient({ returnScope, addToWatchlist, verifiedLevels, initialChoice = "blank" }: {
+export function CustomScannersClient({ returnScope, addToWatchlist, verifiedLevels, sectors = [], initialChoice = "blank" }: {
   returnScope: string;
   initialChoice?: string;
   verifiedLevels?: boolean;
+  sectors?: readonly string[];
   addToWatchlist?: (form: FormData) => Promise<{ error: string | null; success: string | null }>;
 }) {
   const [draft,setDraft] = useState<DraftState>({ rules:[], match:"all", groups:[], sort:EMPTY_SCAN.sort });
@@ -595,12 +595,17 @@ export function CustomScannersClient({ returnScope, addToWatchlist, verifiedLeve
               onChange={event=>changeRule(rule.id,{selection:Array.isArray(event.target.value) ? event.target.value.join(", ") : event.target.value})}>
               {Object.entries(SCAN_SESSION_LABELS).map(([session,label])=><MenuItem key={session} value={session}>{label}</MenuItem>)}
             </TextField>}
-            {rule.metric==="listingSector" && <TextField select size="small" label="Nasdaq sectors"
-              value={(rule.selection??"").split(",").map(value=>value.trim()).filter(Boolean)}
-              slotProps={{select:{multiple:true}}} sx={{width:215,maxWidth:"100%"}}
-              onChange={event=>changeRule(rule.id,{selection:Array.isArray(event.target.value) ? event.target.value.join(", ") : event.target.value})}>
-              {SCANNER_SECTORS.map(sector=><MenuItem key={sector} value={sector.toUpperCase()}>{sector}</MenuItem>)}
-            </TextField>}
+            {rule.metric==="listingSector" && (() => {
+              const selected = (rule.selection ?? "").split("\n").filter(Boolean);
+              const options = new Map(sectors.map(sector => [sector.toUpperCase(), sector]));
+              for (const key of selected) if (!options.has(key)) options.set(key, key);
+              return <TextField select size="small" label="Nasdaq sectors" value={selected}
+                slotProps={{select:{multiple:true}}} sx={{width:215,maxWidth:"100%"}}
+                onChange={event=>changeRule(rule.id,{selection:Array.isArray(event.target.value) ? event.target.value.join("\n") : event.target.value})}>
+                {[...options].map(([key, label])=><MenuItem key={key} value={key}>{label}</MenuItem>)}
+                {options.size === 0 && <MenuItem disabled>Sector data unavailable</MenuItem>}
+              </TextField>;
+            })()}
             {rule.metric==="listingSecurityType" && <TextField select size="small" label="Security types"
               value={(rule.selection??"").split(",").map(value=>value.trim()).filter(Boolean)}
               slotProps={{select:{multiple:true, renderValue: selected => Array.isArray(selected) && selected.map(key => {

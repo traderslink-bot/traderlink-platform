@@ -11,3 +11,7 @@ Railway can opt in to fetching the authenticated dated Scanner upload from the V
 The live Railway roster for Friday, November 27, 2026 contained 2,454 tickers. A fresh Nasdaq capture on Sunday, November 29 contained 6,979 listings and produced 2,451 Scanner tickers. Every candidate ticker was in the Railway roster. DMAC was still present in the listing catalog at $593,340,027 and exceeded the Scanner cap. HCTI and VVOS were absent from the new Nasdaq snapshot. Company 8-K filings described Nasdaq suspension decisions for both companies. These are cross-date results. Repeat on the same trading date before changing the production Scanner input.
 
 An isolated gateway rehearsal used the real collection path, saved its result to a disposable SQLite database, collected both exchange notice feeds, and read the catalog and Scanner upload through authenticated HTTP. Older-date requests and the profile-only token were rejected. The live VPS database and Railway remain outside this local batch.
+
+## Nasdaq sectors
+
+The VPS master catalog stores each sector label supplied by the Nasdaq screener, including for listings above the Scanner cap. The authenticated gateway returns the distinct labels on current listings for the Scanner sector selector and provides a ticker lookup for Company Details. The Scanner CSV and saved filters accept these labels without an app-defined sector list. Existing database files gain a nullable sector column, populated by the next successful listing refresh.
