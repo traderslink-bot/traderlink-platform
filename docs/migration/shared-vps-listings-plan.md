@@ -27,3 +27,9 @@ The authenticated Company Data Gateway serves `GET /company-data?kind=listing-se
 The Chart search proxy uses the master search API. Company Details uses the exact stock listing to recognize a known issuer during a profile-provider gap and to display Nasdaq's sector. Company refresh priorities use the local master stock roster, with the existing trading calendar supplied independently. Scanner and its dependent readers use the same filtered VPS stock upload and keep a separate validated mirror. The legacy Scanner import endpoint is disabled in master mode. Arca ETFs stay in ticker discovery and never enter the Scanner upload.
 
 No change to the standalone Alpaca Screener's listing and cap policy, the candle archive producer or enrollment settings, prices, bars, quotes, corrections, or trading providers is part of this QA candidate. Separate market-data or universe-policy changes remain outside this work.
+
+## Deferred standalone Alpaca Screener work
+
+The owner deferred the standalone Alpaca Screener's adoption of the VPS master. When this work resumes, exclude primary listings on Cboe BZX, IEX, and Texas Stock Exchange. Compare the current eligible Nasdaq, NYSE and NYSE American lists with the master and explain any missing common stocks. Preserve Alpaca's active-asset checks and existing ETF and security-type eligibility. NYSE Arca ETF discovery remains available in chart search. Keep the current candle, quote, trade and other market-data paths. This deferral does not apply to the Scanner.
+
+Before any ETF-search release, verify SPY opens through the existing Alpaca chart path with intraday and daily candles. Integrate the exact reviewed app and gateway changes with the current release base. Production remains held for owner approval.
