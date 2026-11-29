@@ -40,6 +40,7 @@ export function TraderLinkPlatformDashboardTemplate({
   scannerDashboardAccess = false,
   screenersDashboardAccess = false,
   chartsDashboardAccess = false,
+  earningsDashboardAccess = false,
   tradingWorkspaceDashboardAccess = false,
   brokerWorkspaceAccess = false,
   tradingWorkspaceAdminAccess = false,
@@ -66,6 +67,7 @@ export function TraderLinkPlatformDashboardTemplate({
   scannerDashboardAccess?: boolean;
   screenersDashboardAccess?: boolean;
   chartsDashboardAccess?: boolean;
+  earningsDashboardAccess?: boolean;
   tradingWorkspaceDashboardAccess?: boolean;
   brokerWorkspaceAccess?: boolean;
   tradingWorkspaceAdminAccess?: boolean;
@@ -87,6 +89,7 @@ export function TraderLinkPlatformDashboardTemplate({
       scannerDashboardAccess={scannerDashboardAccess}
       screenersDashboardAccess={screenersDashboardAccess}
       chartsDashboardAccess={chartsDashboardAccess}
+      earningsDashboardAccess={earningsDashboardAccess}
       tradingWorkspaceDashboardAccess={tradingWorkspaceDashboardAccess}
       brokerWorkspaceAccess={brokerWorkspaceAccess}
       tradingWorkspaceAdminAccess={tradingWorkspaceAdminAccess}
