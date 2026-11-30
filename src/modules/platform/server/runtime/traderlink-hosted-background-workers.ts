@@ -1,3 +1,4 @@
+import { startCompanyAnalysisMonitor } from "@/src/modules/watchlist/member-analysis/company-analysis-monitor";
 import { runNotesNotifications } from "@/src/modules/watchlist/server/notifications/watchlist-notes-notifications";
 import { startMoomooConnectionMonitor } from "../broker-connections/moomoo-connection-monitor-runtime";
 import { startPlatformLoginMailWorker } from "../authentication/platform-login-mail-queue";
@@ -25,6 +26,7 @@ export function startTraderLinkHostedBackgroundWorkers(): void {
   if (resolvePlatformBackgroundWorkerMode() !== "enabled") return;
   if (workersStarted) return;
   workersStarted = true;
+  startCompanyAnalysisMonitor();
   startMoomooConnectionMonitor();
   startWatchlistSetupSharedFeed();
   startConfiguredLiveScannerRuntime();

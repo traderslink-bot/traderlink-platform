@@ -121,3 +121,5 @@ Company Details can use the most recent complete Scanner listing capture for the
 A known exchange or company-name mismatch, or a comparable USD market cap at least 50% different from the listing observation, can raise the priority of a stale profile refresh. Checks only enqueue companies already covered. They are capped at 16 per priority lane per session and share existing provider pacing. The background market-cap census still spans stocks above $2B. Listing observations do not enter the separate closing valuation store. Closing valuations await a verified source.
 
 The app retries a legacy gateway snapshot read if the gateway does not yet support the optional listing parameter. The Gateway can run with the previous roster endpoint while awaiting the app release. The change adds a projection table to the existing Company SQLite database. No Railway schema change or new token is needed for the listing integration.
+
+The Company Details owner AI pilot and its QA contract are recorded in [Company Details AI Analysis](company-details-analysis-owner-pilot.md).

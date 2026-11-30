@@ -32,9 +32,14 @@ function reviewAdmission(identity: TraderLinkPlatformRequestIdentity, environmen
 
 export function isTradingWorkspaceReviewAccount(identity: TraderLinkPlatformRequestIdentity, environment: NodeJS.ProcessEnv = process.env): boolean {
   if (identity.mode === "local_development") return true;
+  return isConfiguredMarketReviewUser(identity.scope.userId, environment);
+}
+
+/** Background work has no development-session bypass. */
+export function isConfiguredMarketReviewUser(userId: string, environment: NodeJS.ProcessEnv = process.env): boolean {
   const ids = environment[MARKET_TOOLS_REVIEW_USER_IDS]?.split(",").map(id => id.trim()) ?? [];
   return ids.length === 2 && ids.every(isCanonicalUuidV4) && ids[0] !== ids[1] &&
-    ids.includes(identity.scope.userId);
+    ids.includes(userId);
 }
 
 export function canOpenBrokerWorkspace(identity: TraderLinkPlatformRequestIdentity, settings: WorkspaceMarketSettings, environment = process.env): boolean {
