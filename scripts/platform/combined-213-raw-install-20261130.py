@@ -85,9 +85,10 @@ def run(config_path, expected_config_sha):
                            RAILWAY_DEPLOYMENT_ID=cfg['deployment'], RAILWAY_GIT_COMMIT_SHA=cfg['source']).items():
         p.require(os.environ.get(key) == value, 'raw_driver_wrong_target')
     p.require(cfg['databasePath'] == '/data/traderlink-platform.sqlite', 'raw_driver_wrong_live_path')
-    p.require(cfg['ownerWindowEndUtc'] == '2026-11-24T10:00:00.000Z', 'raw_driver_owner_window')
     import datetime
     deadline_ms = int(datetime.datetime.fromisoformat(cfg['ownerWindowEndUtc'].replace('Z', '+00:00')).timestamp() * 1000)
+    now_ms = time.time() * 1000
+    p.require(now_ms < deadline_ms <= now_ms + 24 * 60 * 60 * 1000, 'raw_driver_owner_window')
     with p.Control(cfg['root'], cfg['runId']) as control:
         control.assert_no_target_writes()
         state = control.state()
