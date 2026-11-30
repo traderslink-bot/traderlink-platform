@@ -1,4 +1,4 @@
-import { layoutWidgets } from "./scanner-desktop-layout";
+import { layoutWidgets, MAX_WORKSPACE_CARDS } from "./scanner-desktop-layout";
 import { defaultTile, GAP, geometry, minimum, presets, type Rect, type Tile } from "./scanner-split-layout";
 import type { WorkspaceCardWidget as Widget } from "../scanner-workspace-layout";
 
@@ -11,10 +11,25 @@ export function tileToCards(tile: Tile, gap = 0): CardLayout {
   return geometry(tile, { x: 0, y: 0, w: layoutSize, h: layoutSize }, gap).panels;
 }
 
+export function replaceDefaultBreakouts(layout: CardLayout): CardLayout {
+  if (!layout.breakouts || layout.watchlist) return layout;
+  const { breakouts, ...remaining } = layout;
+  return { ...remaining, watchlist: breakouts };
+}
+
+export function sameCardPositions(layout: CardLayout, expected: CardLayout) {
+  const entries = cardEntries(layout);
+  return entries.length === cardEntries(expected).length && entries.every(([widget, rect]) => {
+    const original = expected[widget];
+    return original && rect.x === original.x && rect.y === original.y &&
+      rect.w === original.w && rect.h === original.h;
+  });
+}
+
 export function validCardLayout(value: unknown): value is CardLayout {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const entries = cardEntries(value as CardLayout);
-  return entries.length > 0 && entries.every(([widget, rect], index) =>
+  return entries.length > 0 && entries.length <= MAX_WORKSPACE_CARDS && entries.every(([widget, rect], index) =>
     layoutWidgets.includes(widget) && rect && [rect.x, rect.y, rect.w, rect.h].every(Number.isFinite) &&
     rect.x >= 0 && rect.y >= 0 && rect.w > 0 && rect.h > 0 &&
     rect.x + rect.w <= layoutSize && rect.y + rect.h <= layoutSize &&
@@ -119,12 +134,6 @@ const previousPresets = [defaultTile, ...presets.map(preset => preset.tile)].map
 }));
 
 export function removePresetSpacing(layout: CardLayout): CardLayout {
-  const entries = cardEntries(layout);
-  const match = previousPresets.find(({ previous }) =>
-    entries.length === cardEntries(previous).length && entries.every(([widget, rect]) => {
-      const original = previous[widget];
-      return original && rect.x === original.x && rect.y === original.y &&
-        rect.w === original.w && rect.h === original.h;
-    }));
+  const match = previousPresets.find(({ previous }) => sameCardPositions(layout, previous));
   return match?.flush ?? layout;
 }

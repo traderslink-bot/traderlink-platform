@@ -1,8 +1,60 @@
 import { workspaceVolumeColumns, workspaceVolumeFacts } from "./workspace-volume";
 import { livePresetChoices } from "@/src/modules/scanner/custom/built-in-scans";
 import { workspaceScannerKind } from "./workspace-scanner-title";
+import { replaceDefaultBreakouts, tileToCards, validCardLayout } from "./scanner-free-layout";
+import { defaultTile } from "./scanner-split-layout";
 import {expect,it} from 'vitest';
 import {defaultMobileLayout,readMobileLayouts,readMobileLayout,moveMobileCard,toggleMobileCard,mobileCardHeight} from '@/app/(dashboard)/screeners/workspace/scanner-mobile-layout';
+
+it("puts Watchlist in the exact desktop Breakouts rectangle", () => {
+  const original = tileToCards(defaultTile);
+  const updated = replaceDefaultBreakouts(original);
+  expect(updated.watchlist).toEqual(original.breakouts);
+  expect(updated.breakouts).toBeUndefined();
+  expect(updated["ticker-workspace"]).toEqual(original["ticker-workspace"]);
+  expect(validCardLayout(updated)).toBe(true);
+  expect(replaceDefaultBreakouts(updated)).toBe(updated);
+});
+
+it("replaces Breakouts on an untouched mobile default and keeps the active tab", () => {
+  const oldDefault = defaultMobileLayout("landscape");
+  const namedLayout = { ...oldDefault, order: [...oldDefault.order] };
+  oldDefault.selected = "breakouts";
+  oldDefault.mode = "tabs";
+  const storage = { landscape: { active: "Saved", layouts: [
+    { name: "", layout: oldDefault }, { name: "Saved", layout: namedLayout },
+  ] } };
+  const expected = oldDefault.order.map(widget => widget === "breakouts" ? "watchlist" : widget);
+  const eligible = readMobileLayouts(storage, true);
+  expect(eligible.landscape.layouts[0].layout).toMatchObject({
+    order: expected, selected: "watchlist", mode: "tabs",
+  });
+  expect(eligible.landscape.active).toBe("Saved");
+  expect(eligible.landscape.layouts[1].layout.order).toEqual(namedLayout.order);
+  expect(readMobileLayouts(storage).landscape.layouts[0].layout.order).toEqual(oldDefault.order);
+  expect(eligible.portrait.layouts[0].layout.order).toContain("watchlist");
+});
+
+it("retains custom geometry on an unnamed mobile layout", () => {
+  const customized = defaultMobileLayout("landscape");
+  customized.heights = { breakouts: 0.75 };
+  customized.placement = { breakouts: 2 };
+  customized.wide = ["breakouts"];
+  const saved = readMobileLayouts({ landscape: { active: "", layouts: [{ name: "", layout: customized }] } }, true);
+  expect(saved.landscape.layouts[0].layout).toMatchObject(customized);
+  expect(saved.landscape.layouts[0].layout.order).not.toContain("watchlist");
+});
+
+it("can add Breakouts alongside Watchlist within the existing nine card limit", () => {
+  const initial = defaultMobileLayout("portrait", true);
+  const withBreakouts = toggleMobileCard(initial, "breakouts");
+  expect(withBreakouts.order).toContain("watchlist");
+  expect(withBreakouts.order).toContain("breakouts");
+  expect(withBreakouts.mode).toBe("tabs");
+  const full = toggleMobileCard(withBreakouts, "scanner-8");
+  expect(full.order).toHaveLength(9);
+  expect(toggleMobileCard(full, "scanner-9")).toBe(full);
+});
 it('separates all orientation defaults without borrowing desktop coordinates',()=>{const p=defaultMobileLayout('portrait'),l=defaultMobileLayout('landscape');expect(p.columns).toBe(1);expect(l.columns).toBe(2);p.order.reverse();expect(l.order[0]).toBe('gainers');expect(p.heights).toEqual({});});
 it('tabs always fills viewport independent of stacked height',()=>{const l=defaultMobileLayout('landscape');l.heights.momentum=.5;expect(mobileCardHeight(l,'momentum',612,true)).toBe(612);expect(mobileCardHeight(l,'momentum',612,false)).toBe(306);expect(mobileCardHeight(l,'gainers',612,false)).toBe(612);});
 it('reorders without mutating and adds hidden cards without desktop collision limits',()=>{const l=defaultMobileLayout('portrait');const n=moveMobileCard(l,'ticker-workspace','gainers');expect(n.order[0]).toBe('ticker-workspace');expect(l.order[0]).toBe('gainers');let t=toggleMobileCard(l,'gainers');expect(t.order).not.toContain('gainers');t=toggleMobileCard(t,'gainers');expect(t.order.at(-1)).toBe('gainers');expect(toggleMobileCard({...l,order:['gainers']},'gainers').order).toEqual(['gainers']);});

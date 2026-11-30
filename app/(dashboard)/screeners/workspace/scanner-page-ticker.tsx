@@ -12,6 +12,10 @@ export function WorkspaceWatchlistAccessProvider({ allowed, children }: { allowe
   return <WorkspaceWatchlistAccess.Provider value={allowed}>{children}</WorkspaceWatchlistAccess.Provider>;
 }
 
+export function useWorkspaceWatchlistAccess() {
+  return useContext(WorkspaceWatchlistAccess);
+}
+
 export const ScannerPageTickerSelection = createContext<{
   ticker: string | null;
   select?: (ticker: string) => void;
@@ -20,7 +24,7 @@ export const ScannerPageTickerSelection = createContext<{
 
 export function ScannerPageTicker({ symbol, halted = false }: { symbol: string; halted?: boolean }): ReactNode {
   const selection = useContext(ScannerPageTickerSelection);
-  const canAddToWatchlist = useContext(WorkspaceWatchlistAccess);
+  const canAddToWatchlist = useWorkspaceWatchlistAccess();
   const style = {color:halted?"error.main":"warning.main",font:"inherit",fontWeight:800,whiteSpace:"nowrap"};
   const ticker = selection?.openDetails ? <ButtonBase aria-label={`Open ${symbol} company details`}
     onClick={event=>{event.stopPropagation();selection.openDetails?.(symbol);}}

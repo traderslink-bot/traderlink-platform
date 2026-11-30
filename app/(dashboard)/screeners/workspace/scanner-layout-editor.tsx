@@ -139,33 +139,38 @@ export function ScannerLayoutHandles({rectangles,onChange,onMessage}:{
   </Box>;
 }
 
-export type NewWorkspaceCard = { scanner: ScannerCardKind } | { savedScanId: string };
+export type NewWorkspaceCard = { scanner: ScannerCardKind } | { savedScanId: string } | { watchlist: true };
 export type AddWorkspaceCardOptions = {
   available: boolean;
+  breakoutsAvailable?: boolean;
+  watchlistAvailable?: boolean;
   scans?: SavedScanCatalogue["scans"];
   onOpen: () => void;
   onAdd: (card: NewWorkspaceCard) => void;
 };
 
-export function AddWorkspaceCardButton({available,scans,onOpen,onAdd}:AddWorkspaceCardOptions) {
+export function AddWorkspaceCardButton({available,breakoutsAvailable,watchlistAvailable,scans,onOpen,onAdd}:AddWorkspaceCardOptions) {
   const [anchor,setAnchor]=useState<HTMLButtonElement|null>(null);
+  const canAdd=available||breakoutsAvailable||watchlistAvailable;
   const choose=(card:NewWorkspaceCard)=>{
     setAnchor(null);
     onAdd(card);
   };
   return <>
-    <Button size="small" variant="outlined" startIcon={<AddRounded/>} disabled={!available}
+    <Button size="small" variant="outlined" startIcon={<AddRounded/>} disabled={!canAdd}
       aria-haspopup="menu" aria-expanded={Boolean(anchor)}
-      onClick={event=>{setAnchor(event.currentTarget);onOpen();}} sx={{alignSelf:"flex-start"}}>
+      onClick={event=>{setAnchor(event.currentTarget);if(available)onOpen();}} sx={{alignSelf:"flex-start"}}>
       Add card
     </Button>
-    {!available&&<Typography variant="caption" color="text.secondary">Both additional card slots are in use.</Typography>}
+    {!canAdd&&<Typography variant="caption" color="text.secondary">No additional card slots are available.</Typography>}
     <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={()=>setAnchor(null)}
-      slotProps={{list:{"aria-label":"Add a scanner card"},paper:{sx:{maxHeight:"60dvh",maxWidth:"calc(100vw - 16px)"}}}}>
-      {Object.entries(scannerTitles).map(([scanner,label])=>
+      slotProps={{list:{"aria-label":"Add a card"},paper:{sx:{maxHeight:"60dvh",maxWidth:"calc(100vw - 16px)"}}}}>
+      {watchlistAvailable&&<MenuItem onClick={()=>choose({watchlist:true})}>Watchlist</MenuItem>}
+      {!available&&breakoutsAvailable&&<MenuItem onClick={()=>choose({scanner:"breakouts"})}>Breakouts</MenuItem>}
+      {available&&Object.entries(scannerTitles).map(([scanner,label])=>
         <MenuItem key={scanner} onClick={()=>choose({scanner:scanner as ScannerCardKind})}>{label}</MenuItem>)}
-      {Boolean(scans?.length)&&<ListSubheader>My scans</ListSubheader>}
-      {scans?.map(scan=>
+      {available&&Boolean(scans?.length)&&<ListSubheader>My scans</ListSubheader>}
+      {available&&scans?.map(scan=>
         <MenuItem key={scan.id} onClick={()=>choose({savedScanId:scan.id})} sx={{whiteSpace:"normal"}}>{scan.name}</MenuItem>)}
     </Menu>
   </>;

@@ -19,3 +19,11 @@ Scoped lint and TypeScript, 26 focused tests, and the diff check passed. The bro
 Trading Workspace and Connected Workspace apply their own page access checks before using the existing Personal Watchlists pilot gate to show **Add to watchlist**. The Workspace ticker renderer places the shared List + control beside the symbol in built-in scan results, saved scans, and Market Events. List choices load when the viewer opens the picker.
 
 Two focused tests passed against the pinned Personal Watchlists builder. They cover pilot visibility on both routes and opening the real shared picker for the displayed symbol without opening Company Details or activating the row. Scoped lint passed. This local integration depends on the shared Personal Watchlists release and remains pending combined browser QA.
+
+### Watchlist card in the default layout
+
+For pilot viewers, Watchlist takes the Breakouts position on new and untouched desktop and mobile defaults in Trading Workspace and Connected Workspace. Named layouts and customized unnamed layouts keep their existing cards. Breakouts remains available in **Edit layout → Add card**, including when its original slot is available and both generic scanner slots are in use. The existing nine-card limit and mobile stacked limit still apply.
+
+Workspace embeds the shared Personal Watchlist card and opens tickers through the existing chart drawer, Workspace chart and Company Details. The card renders eligible headlines through the shared PR icon and article drawer. Expanded rows and Mini Chart use the existing visible-chart delivery and the Connected Workspace chart provider. Edits to ticker order and notes are handled by the shared Watchlists card and stored on that saved list.
+
+Paired locally with Personal Watchlists `3759d8ff2`, 48 focused Workspace tests passed, including desktop actions, mobile tabs, untouched defaults, customized layouts, and the Breakouts menu. The shared card currently restores the first available list after a remount. Release still needs to reconcile the full Watchlists patch and its draft migration with the release parent before combined browser QA.
