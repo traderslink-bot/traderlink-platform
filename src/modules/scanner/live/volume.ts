@@ -9,8 +9,12 @@ export const SCANNER_VOLUME_LABELS = {
   postMarketVolume: "After-hours Vol",
 } as const;
 
-export function scannerVolumeLabel(column: keyof typeof SCANNER_VOLUME_LABELS): string {
-  return SCANNER_VOLUME_LABELS[column];
+export function scannerVolumeLabel(column: keyof typeof SCANNER_VOLUME_LABELS, primaryPost = false): string {
+  return column === "postMarketVolume" && primaryPost ? "POST VOL" : SCANNER_VOLUME_LABELS[column];
+}
+
+export function scannerVolumeAlignment(column: keyof typeof SCANNER_VOLUME_LABELS, primaryPost = false) {
+  return column === "dayVolume" || column === "postMarketVolume" && primaryPost ? "left" as const : "right" as const;
 }
 
 export type ScannerPrimaryVolumeField = "dayVolume" | "postMarketVolume";

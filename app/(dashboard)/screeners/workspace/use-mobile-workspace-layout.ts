@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {mergeMobileLayoutSave,defaultMobileLayout,defaultMobileLayouts,readMobileLayouts,type MobileLayout,type MobileLayouts,type MobileOrientation} from './scanner-mobile-layout';
+import {workspaceLayoutSaveName} from './workspace-layout-name';
 type DraftSnapshot={name:string;sourceName:string;layout:MobileLayout};
 type Draft=DraftSnapshot&{history:DraftSnapshot[]};
 const snapshot=({name,sourceName,layout}:DraftSnapshot):DraftSnapshot=>({name,sourceName,layout});
@@ -28,13 +29,21 @@ export function useMobileWorkspaceLayout(owner:string|null|undefined,orientation
   if(draft)setDrafts(old=>({...old,[orientation]:{...draft,layout:next,history:[...draft.history.slice(-19),snapshot(draft)]}}));
   else persist({...value,[orientation]:{...lane,layouts:[...lane.layouts.filter(l=>l.name!==lane.active),{name:lane.active,layout:next}]}});
  };
+ const saveName=draft?workspaceLayoutSaveName(draft.name,lane.layouts):lane.active;
+ const replacing=!!draft&&lane.layouts.some(item=>item.name===saveName);
+ const renaming=!!draft&&!!draft.sourceName&&saveName!==draft.sourceName&&!replacing;
  const cancel=()=>{setDrafts(old=>({...old,[orientation]:undefined}));setError('');};
- return {layout,lane,editing:!!draft,name:draft?.name??lane.active,selectedName:draft?.sourceName??lane.active,error,ready,
+ return {layout,lane,editing:!!draft,name:draft?.name??lane.active,selectedName:draft?.sourceName??lane.active,saveName,replacing,renaming,error,ready,
   clearError:()=>setError(''),
   update,start:()=>{if(!ready)return;setDrafts(old=>({...old,[orientation]:{name:lane.active,sourceName:lane.active,layout,history:[]}}));},cancel,
   setName:(name:string)=>{if(draft)setDrafts(old=>({...old,[orientation]:{...draft,name}}));},
   select:(name:string)=>{const selected=lane.layouts.find(l=>l.name===name);if(selected&&draft)setDrafts(old=>({...old,[orientation]:{name,sourceName:name,layout:selected.layout,history:[...draft.history.slice(-19),snapshot(draft)]}}));},
-  save:()=>{if(!ready||!draft?.name.trim())return false;const name=draft.name.trim();if(!persist({...value,[orientation]:{active:name,layouts:[...lane.layouts.filter(l=>l.name!==name),{name,layout:draft.layout}]}}))return false;cancel();return true;},
+  save:(confirmedName?:string,rename=false)=>{
+   if(!ready||!draft||(replacing&&confirmedName!==saveName))return false;
+   const layouts=lane.layouts.filter(item=>item.name!==saveName&&(!(rename&&renaming)||item.name!==draft.sourceName));
+   if(!persist({...value,[orientation]:{active:saveName,layouts:[...layouts,{name:saveName,layout:draft.layout}]}}))return false;
+   cancel();return true;
+  },
   reset:()=>update(defaultMobileLayout(orientation,watchlistDefault)),canUndo:!!draft?.history.length,
   undo:()=>{if(draft?.history.length)setDrafts(old=>({...old,[orientation]:{...draft,...draft.history.at(-1)!,history:draft.history.slice(0,-1)}}));},
  };

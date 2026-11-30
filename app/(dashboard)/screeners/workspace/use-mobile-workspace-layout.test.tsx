@@ -1,4 +1,5 @@
 import {act} from 'react';
+import {MobileWorkspaceLayoutEditor} from './scanner-mobile-layout-editor';
 import {createRoot} from 'react-dom/client';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {useMobileWorkspaceLayout} from '@/app/(dashboard)/screeners/workspace/use-mobile-workspace-layout';
@@ -33,7 +34,7 @@ it('undo restores layout name and selected source as well as arrangement',async(
  const {result,unmount}=renderHook(()=>useMobileWorkspaceLayout('a','portrait'));await waitFor(()=>expect(result.current.ready).toBe(true));
  act(()=>result.current.start());act(()=>result.current.setName('First'));act(()=>result.current.update({...result.current.layout,heights:{gainers:.5}}));act(()=>result.current.save());
  act(()=>result.current.start());act(()=>result.current.setName('Second'));act(()=>result.current.update({...result.current.layout,heights:{gainers:.8}}));act(()=>result.current.save());
- act(()=>result.current.start());act(()=>result.current.select('First'));expect(result.current.name).toBe('First');act(()=>result.current.undo());expect(result.current.name).toBe('Second');expect(result.current.selectedName).toBe('Second');expect(result.current.layout.heights.gainers).toBe(.8);act(()=>result.current.save());expect(result.current.lane.layouts.find(l=>l.name==='First')!.layout.heights.gainers).toBe(.5);unmount();
+ act(()=>result.current.start());act(()=>result.current.select('First'));expect(result.current.name).toBe('First');act(()=>result.current.undo());expect(result.current.name).toBe('Second');expect(result.current.selectedName).toBe('Second');expect(result.current.layout.heights.gainers).toBe(.8);act(()=>result.current.save('Second'));expect(result.current.lane.layouts.find(l=>l.name==='First')!.layout.heights.gainers).toBe(.5);unmount();
 });
 it('save failure keeps draft and original storage; retry commits once',async()=>{
  const {result,unmount}=renderHook(()=>useMobileWorkspaceLayout('a','portrait'));await waitFor(()=>expect(result.current.ready).toBe(true));act(()=>result.current.start());act(()=>result.current.setName('Retry'));act(()=>result.current.update({...result.current.layout,heights:{gainers:.6}}));const before=localStorage.getItem('traderslink.workspace.mobile.v1:a');const failed=vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw Error('quota');});let saved:boolean|undefined;act(()=>{saved=result.current.save();});expect(saved).toBe(false);expect(result.current.editing).toBe(true);expect(result.current.layout.heights.gainers).toBe(.6);expect(result.current.lane.active).toBe('');expect(localStorage.getItem('traderslink.workspace.mobile.v1:a')).toBe(before);expect(result.current.error).not.toBe('');failed.mockRestore();act(()=>{saved=result.current.save();});expect(saved).toBe(true);expect(result.current.editing).toBe(false);expect(result.current.error).toBe('');expect(JSON.parse(localStorage.getItem('traderslink.workspace.mobile.v1:a')!).portrait.active).toBe('Retry');unmount();
@@ -47,8 +48,64 @@ it('merges saves from separate tabs into different orientations and named layout
 });
 it('protects a newer same-name layout from stale-tab overwrite, allowing Save as another name',async()=>{
  const seed=renderHook(()=>useMobileWorkspaceLayout('a','portrait'));await waitFor(()=>expect(seed.result.current.ready).toBe(true));act(()=>seed.result.current.start());act(()=>seed.result.current.setName('Phone'));act(()=>seed.result.current.save());seed.unmount();
- const a=renderHook(()=>useMobileWorkspaceLayout('a','portrait')),b=renderHook(()=>useMobileWorkspaceLayout('a','portrait'));await waitFor(()=>expect(a.result.current.ready&&b.result.current.ready).toBe(true));act(()=>a.result.current.start());act(()=>b.result.current.start());act(()=>a.result.current.update({...a.result.current.layout,heights:{gainers:.5}}));act(()=>b.result.current.update({...b.result.current.layout,heights:{gainers:.8}}));act(()=>a.result.current.save());let ok:boolean|undefined;act(()=>{ok=b.result.current.save();});expect(ok).toBe(false);expect(b.result.current.editing).toBe(true);expect(b.result.current.error).toContain('another tab');expect(b.result.current.layout.heights.gainers).toBe(.8);act(()=>b.result.current.setName('Copy'));act(()=>{ok=b.result.current.save();});expect(ok).toBe(true);const saved=JSON.parse(localStorage.getItem('traderslink.workspace.mobile.v1:a')!);expect(saved.portrait.layouts.find((x:{name:string})=>x.name==='Phone').layout.heights.gainers).toBe(.5);expect(saved.portrait.layouts.find((x:{name:string})=>x.name==='Copy').layout.heights.gainers).toBe(.8);a.unmount();b.unmount();
+ const a=renderHook(()=>useMobileWorkspaceLayout('a','portrait')),b=renderHook(()=>useMobileWorkspaceLayout('a','portrait'));await waitFor(()=>expect(a.result.current.ready&&b.result.current.ready).toBe(true));act(()=>a.result.current.start());act(()=>b.result.current.start());act(()=>a.result.current.update({...a.result.current.layout,heights:{gainers:.5}}));act(()=>b.result.current.update({...b.result.current.layout,heights:{gainers:.8}}));act(()=>a.result.current.save('Phone'));let ok:boolean|undefined;act(()=>{ok=b.result.current.save('Phone');});expect(ok).toBe(false);expect(b.result.current.editing).toBe(true);expect(b.result.current.error).toContain('another tab');expect(b.result.current.layout.heights.gainers).toBe(.8);act(()=>b.result.current.setName('Copy'));act(()=>{ok=b.result.current.save();});expect(ok).toBe(true);const saved=JSON.parse(localStorage.getItem('traderslink.workspace.mobile.v1:a')!);expect(saved.portrait.layouts.find((x:{name:string})=>x.name==='Phone').layout.heights.gainers).toBe(.5);expect(saved.portrait.layouts.find((x:{name:string})=>x.name==='Copy').layout.heights.gainers).toBe(.8);a.unmount();b.unmount();
 });
 it('keeps unrelated named layouts created from another stale tab',async()=>{
  const a=renderHook(()=>useMobileWorkspaceLayout('a','portrait')),b=renderHook(()=>useMobileWorkspaceLayout('a','portrait'));await waitFor(()=>expect(a.result.current.ready&&b.result.current.ready).toBe(true));act(()=>a.result.current.start());act(()=>a.result.current.setName('A'));act(()=>a.result.current.save());act(()=>b.result.current.start());act(()=>b.result.current.setName('B'));act(()=>b.result.current.save());const names=JSON.parse(localStorage.getItem('traderslink.workspace.mobile.v1:a')!).portrait.layouts.map((l:{name:string})=>l.name);expect(names).toContain('A');expect(names).toContain('B');a.unmount();b.unmount();
+});
+
+it('auto-names Default edits, confirms overwrites, and supports an explicit rename',async()=>{
+ const {result,unmount}=renderHook(()=>useMobileWorkspaceLayout('a','portrait'));
+ await waitFor(()=>expect(result.current.ready).toBe(true));
+ act(()=>result.current.start());
+ act(()=>result.current.update({...result.current.layout,heights:{gainers:.7}}));
+ expect(result.current.saveName).toBe('Layout 1');
+ act(()=>expect(result.current.save()).toBe(true));
+ expect(result.current.lane.layouts.find(layout=>layout.name==='')?.layout.heights).toEqual({});
+ act(()=>result.current.start());
+ act(()=>result.current.update({...result.current.layout,heights:{gainers:.8}}));
+ act(()=>expect(result.current.save()).toBe(false));
+ expect(result.current.lane.layouts.find(layout=>layout.name==='Layout 1')?.layout.heights.gainers).toBe(.7);
+ act(()=>expect(result.current.save('Layout 1')).toBe(true));
+ act(()=>result.current.start());
+ act(()=>result.current.setName('Opening Bell'));
+ act(()=>expect(result.current.save(undefined,true)).toBe(true));
+ expect(result.current.lane.active).toBe('Opening Bell');
+ expect(result.current.lane.layouts.map(layout=>layout.name)).toEqual(['','Opening Bell']);
+ expect(result.current.layout.heights.gainers).toBe(.8);
+ unmount();
+});
+
+it('lets the top-nav check save Default and asks before replacing a saved layout',async()=>{
+ const host=document.body.appendChild(document.createElement('div'));
+ const root=createRoot(host);
+ const addCard={available:false,onOpen:vi.fn(),onAdd:vi.fn()};
+ function MobileEditor(){
+  const editor=useMobileWorkspaceLayout('a','portrait');
+  return <MobileWorkspaceLayoutEditor addCard={addCard} editor={editor} orientation="portrait"/>;
+ }
+ const button=(label:string)=>document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+ const click=(element:HTMLButtonElement)=>act(async()=>element.click());
+ try{
+  await act(async()=>root.render(<MobileEditor/>));
+  await waitFor(()=>expect(button('Edit layout')?.disabled).toBe(false));
+  expect(button('Edit layout')?.querySelector('[data-testid="DashboardCustomizeOutlinedIcon"]')).not.toBeNull();
+  await click(button('Edit layout')!);
+  expect(button('Layout settings')?.querySelector('[data-testid="ViewQuiltOutlinedIcon"]')).not.toBeNull();
+  await click(button('Close layout settings')!);
+  expect(button('Save')?.disabled).toBe(false);
+  await click(button('Save')!);
+  await waitFor(()=>expect(button('Edit layout')).not.toBeNull());
+  expect(JSON.parse(localStorage.getItem('traderslink.workspace.mobile.v1:a')!).portrait.active).toBe('Layout 1');
+  await click(button('Edit layout')!);
+  await click(button('Close layout settings')!);
+  await click(button('Save')!);
+  const confirmation=document.querySelector('[role="dialog"][aria-labelledby="replace-mobile-layout-title"]');
+  expect(confirmation?.textContent).toContain('Replace “Layout 1”');
+  await click([...confirmation!.querySelectorAll('button')].find(element=>element.textContent==='Replace')!);
+  await waitFor(()=>expect(button('Edit layout')).not.toBeNull());
+ }finally{
+  await act(async()=>root.unmount());
+  host.remove();
+ }
 });

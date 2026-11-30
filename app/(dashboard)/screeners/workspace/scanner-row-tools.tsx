@@ -12,13 +12,20 @@ import { ResultChartTimeframe } from "../scanner-result-chart-controls";
 
 export const CardToolsTimeframe = createContext(false);
 
+const mobileWidth = "@media (max-width:899.95px)";
 const touchMedia = "@media (max-width:899.95px), (pointer:coarse)";
+export const scannerMobileTickerCellSx = { [mobileWidth]: { pl: "0.2rem !important" } };
 
 export function scannerToolColumnSx(allowAdd = false, expand = false) {
   return {
     width: (allowAdd ? 96 : 72) + (expand ? 24 : 0),
     [touchMedia]: { width: (allowAdd ? 112 : 84) + (expand ? 28 : 0) },
+    [mobileWidth]: { width: (allowAdd ? 84 : 56) + (expand ? 28 : 0) },
   };
+}
+
+export function ScannerTableRowTools({children}:{children:ReactNode}) {
+  return <Box sx={{display:"inline-flex",alignItems:"center",whiteSpace:"nowrap"}}>{children}</Box>;
 }
 
 const rowToolsSx = {
@@ -54,7 +61,7 @@ export function ScannerRowTools({ symbol, news, chart, showPageChartOnMobile }: 
       "& > span:has(select)":{minWidth:44,minHeight:44,alignItems:"center",justifyItems:"center"}}} : rowToolsSx}>
     {chart}
     <ScannerPageChartButton symbol={symbol} showOnMobile={showPageChartOnMobile || withTimeframe}/>
-    {withTimeframe && <ResultChartTimeframe symbol={symbol}/>}
     <ScannerRowNews news={news}/>
+    {withTimeframe && <ResultChartTimeframe symbol={symbol}/>}
   </Box>;
 }

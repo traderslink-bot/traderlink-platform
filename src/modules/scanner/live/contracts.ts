@@ -140,6 +140,7 @@ export type ScannerActiveHalt = Readonly<{
   source?: "alpaca" | "nasdaq" | "nyse"; halted?: boolean;
   quoteTimeScheduled?: boolean; tradeTimeScheduled?: boolean;
   haltedAtUtc?: string;
+  marketCap?: number | null;
   id:string; ticker:string; market:string; haltTimeEt:string; reasonCode:string; reason:string;
   quoteTimeEt:string|null; tradeTimeEt:string|null; chartExchange?:"NASDAQ"|"NYSE"|"AMEX"|null;
 }>;
@@ -205,6 +206,7 @@ export type PremarketPullbackRow = ScannerVolumeBreakdown & Readonly<{
   belowHighPercent:number; backToHighPercent:number; oneMinuteVolume:number|null; fiveMinuteVolume:number|null;
   spreadPercent:number|null; receivedAtUtc:string; news:readonly ScannerNewsItem[];
   rapidDrop?:DeclineRow["drop"];
+  fallTimeSeconds?:number;
 }>;
 export type PremarketPullbackResults = Readonly<{
   rows:readonly PremarketPullbackRow[]; total:number; missingReferenceCount:number;
@@ -241,4 +243,5 @@ export type ScannerReadModel = Readonly<{
   premarketPullbacks?: PremarketPullbackResults;
   activeHalts?:readonly ScannerActiveHalt[];
   activeHaltSourceUnavailable?: boolean;
+  marketEventsHaltCodes?: readonly string[];
 }>;

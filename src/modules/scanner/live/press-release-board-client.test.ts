@@ -55,7 +55,7 @@ it("settles an unavailable news read while keeping live halts and recovering on 
   function MarketEvents() {
     const data=useMarketEventsData();
     return createElement(ScreenerPressReleaseBoard,{data,managedActiveHalts:[{
-      id:"halt",ticker:"PAUSE",market:"NASDAQ",haltTimeEt:"10:30:00",reasonCode:"T1",
+      id:"halt",ticker:"PAUS",market:"NASDAQ",haltTimeEt:"10:30:00",reasonCode:"T1",
       reason:"News pending",quoteTimeEt:null,tradeTimeEt:null,halted:true,
     }]});
   }
@@ -63,7 +63,7 @@ it("settles an unavailable news read while keeping live halts and recovering on 
   await act(async()=>root!.render(createElement(MarketEvents)));
   expect(container.querySelector('[role="status"]')?.textContent).toBe("Press releases unavailable.");
   expect(container.querySelector('[aria-label="Loading market events"]')).toBeNull();
-  expect(container.querySelector('[aria-label="Current halts"]')?.textContent).toContain("PAUSE");
+  expect(container.querySelector('[aria-label="Current halts"]')?.textContent).toContain("PAUS");
   expect(container.textContent).not.toContain("More news");
 
   status=200;
@@ -79,7 +79,7 @@ it("settles an unavailable news read while keeping live halts and recovering on 
   await act(async()=>{await vi.advanceTimersByTimeAsync(30_000);});
   expect(container.textContent).not.toContain("Headline recovery");
   expect(container.textContent).toContain("Press releases unavailable.");
-  expect(container.querySelector('[aria-label="Current halts"]')?.textContent).toContain("PAUSE");
+  expect(container.querySelector('[aria-label="Current halts"]')?.textContent).toContain("PAUS");
 });
 
 it("combines active halts with three PRs and uses one drawer for lists and article reading",async()=>{
@@ -129,7 +129,7 @@ it("combines active halts with three PRs and uses one drawer for lists and artic
   expect(container.textContent).not.toContain("All News");
   expect(container.textContent).toContain("More news");
   const haltRegion=container.querySelector('[aria-label="Current halts"]') as HTMLElement;
-  const prRegion=container.querySelector('[aria-label="Latest PR Scanner releases"]') as HTMLElement;
+  const prRegion=container.querySelector('[aria-label="Latest News Scanner releases"]') as HTMLElement;
   expect(haltRegion).not.toBeNull();
   expect(prRegion).not.toBeNull();
   expect(getComputedStyle(haltRegion).maxHeight).toBe("90px");
@@ -141,8 +141,7 @@ it("combines active halts with three PRs and uses one drawer for lists and artic
   expect(prRegion.textContent).not.toMatch(/\d{1,2}:\d{2} (?:AM|PM) ET/u);
   await act(async()=>{(container.querySelector('[aria-label="Open AAA chart only"]') as HTMLElement).click();});
   expect(onOpenChart).toHaveBeenCalledWith({symbol:"AAA",exchange:"NASDAQ",addChart:false});
-  await act(async()=>{(container.querySelector('[aria-label="Open SPY chart only"]') as HTMLElement).click();});
-  expect(onOpenChart).toHaveBeenCalledWith({symbol:"SPY",exchange:"AMEX",addChart:false});
+  expect(container.querySelector('[aria-label="Open SPY chart only"]')).toBeNull();
   expect(container.textContent).toContain("Float 500K");
   const tickerWithoutExchange=container.querySelector('[aria-label="Open DDD chart only"]') as HTMLElement;
   expect(tickerWithoutExchange).not.toBeNull();
@@ -150,12 +149,12 @@ it("combines active halts with three PRs and uses one drawer for lists and artic
   expect(onOpenChart).toHaveBeenLastCalledWith({symbol:"DDD",addChart:false});
 
   const viewAll=[...container.querySelectorAll("button")].find(button=>button.textContent==="More news") as HTMLElement;
-  expect(viewAll.closest('[aria-label="Latest PR Scanner releases"]')).not.toBeNull();
+  expect(viewAll.closest('[aria-label="Latest News Scanner releases"]')).not.toBeNull();
   await act(async()=>viewAll.click());
   const drawer=document.body.querySelector('[role="dialog"][aria-label="Recent News"]')!;
   expect(drawer).not.toBeNull();
   expect(drawer.textContent).toMatch(/\d{1,2}:\d{2} (?:AM|PM) ET/u);
-  expect(drawer.querySelector('[aria-label="PR Scanner articles"]')?.querySelectorAll("button")).toHaveLength(5);
+  expect(drawer.querySelector('[aria-label="News Scanner articles"]')?.querySelectorAll("button")).toHaveLength(5);
 
   const underTab=drawer.querySelector('[role="tab"][aria-label="Under $30M Market Cap"]') as HTMLElement;
   expect(underTab.textContent).toContain("Under $30M");
@@ -170,4 +169,62 @@ it("combines active halts with three PRs and uses one drawer for lists and artic
   expect(drawer.querySelectorAll('[role="dialog"]')).toHaveLength(0);
   await act(async()=>([...drawer.querySelectorAll("button")].find(button=>button.textContent?.includes("Back to list")) as HTMLElement).click());
   expect(drawer.textContent).toContain("Headline cap-1");
+});
+
+
+it("opens Market Events settings from the title and applies all news and hidden halts", async () => {
+  const fetch = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("workspace-floats")) return Response.json({});
+    const item = article("all-feed", "NEWS", "2026-11-05T15:30:00.000Z");
+    return Response.json({ articles: url.includes("channel=all") ? [item] : [], easternDate: "2026-11-05" });
+  });
+  vi.stubGlobal("fetch", fetch);
+  const ownerKey = "market-events-test";
+  const key = `traderslink.market-events.v1:${ownerKey}`;
+  localStorage.removeItem(key);
+  function MarketEvents() {
+    const data = useMarketEventsData(true, true, ownerKey, ["T1", "LUDP"]);
+    return createElement(ScreenerPressReleaseBoard, { data, managedActiveHalts: [{
+      id: "active", ticker: "HALT", market: "NASDAQ", haltTimeEt: "10:30:00", reasonCode: "LUDP",
+      reason: "Pause", quoteTimeEt: null, tradeTimeEt: null,
+    }] });
+  }
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  try {
+    await act(async () => root!.render(createElement(MarketEvents)));
+    expect(container.querySelector('[aria-label="Current halts"]')).not.toBeNull();
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Market Events settings"]')!;
+    expect(trigger.previousElementSibling?.getAttribute("aria-label")).toBe("Explain Market Events");
+    await act(async () => trigger.click());
+    const drawer = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Market Events settings"]')!;
+    expect(drawer).not.toBeNull();
+    const definitions = drawer.querySelector<HTMLAnchorElement>('a[aria-label^="Halt Code Definitions"]');
+    expect(definitions?.getAttribute("target")).toBe("_blank");
+    expect(definitions?.getAttribute("href")).toBe("https://nasdaqtrader.com/Trader.aspx?id=TradeHaltCodes");
+    const codes = [...drawer.querySelectorAll<HTMLElement>('[role="combobox"]')]
+      .find(element => element.textContent === "All supported codes")!;
+    expect(codes).toBeDefined();
+    await act(async () => { codes.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
+    const list = document.body.querySelector('[role="listbox"]')!;
+    const options = [...list.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(options.map(option => option.textContent)).toEqual(["Select all", "T1", "LUDP"]);
+    await act(async () => options[1].click());
+    expect(codes.textContent).toBe("LUDP");
+    await act(async () => {
+      list.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    const switches = drawer.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+    expect(switches).toHaveLength(2);
+    await act(async () => { switches[0].click(); switches[1].click(); });
+    const apply = [...drawer.querySelectorAll("button")].find(button => button.textContent === "Apply")!;
+    await act(async () => apply.click());
+    expect(container.querySelector('[aria-label="Current halts"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Latest news"]')?.textContent).toContain("Headline all-feed");
+    expect(JSON.parse(localStorage.getItem(key) ?? "{}")).toMatchObject({ scannerOnly: false, showHalts: false, haltCodes: ["LUDP"] });
+  } finally {
+    localStorage.removeItem(key);
+  }
 });

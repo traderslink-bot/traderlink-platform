@@ -1,6 +1,10 @@
 // @vitest-environment node
 import Database from "better-sqlite3";
-import { writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { recentMarketNewsWindows } from "../contracts/scanner-news-trading-dates";
+import { readScannerHeadlinesInChild } from "./press-release-unread-child";
 import { afterEach, expect, it, vi } from "vitest";
 import { DEFAULT_NEWS_FILTERS, easternDayStart, marketCapUsd, parseNewsFilters } from "../contracts/press-release-filters";
 const state = vi.hoisted(() => ({ filters: true, access: true, delay: 0 }));
@@ -12,8 +16,8 @@ vi.mock("../../platform/server/membership/membership-news-delay", () => ({ readM
 import { PressReleaseDashboardRepository } from "./press-release-dashboard-repository";
 const opened: Database.Database[] = [];
 afterEach(() => { opened.splice(0).forEach(db => db.close()); Object.assign(state, { filters: true, access: true, delay: 0 }); });
-function fixture() {
-  const db = new Database(":memory:"); opened.push(db);
+function fixture(path = ":memory:") {
+  const db = new Database(path); opened.push(db);
   db.exec(`CREATE TABLE platform_users(user_id TEXT,status TEXT); CREATE TABLE platform_workspaces(workspace_id TEXT,status TEXT);
     CREATE TABLE platform_workspace_memberships(user_id TEXT,workspace_id TEXT,status TEXT);
     INSERT INTO platform_users VALUES('one','active'),('two','active'); INSERT INTO platform_workspaces VALUES('workspace','active');
@@ -128,7 +132,7 @@ it('keeps a relative-date pagination snapshot stable across Eastern midnight',()
  }finally{vi.useRealTimers();}
 });
 
-it("keeps the restored PR Scanner channel isolated across filtered pagination while the unified feed retains all channels",()=>{
+it("keeps the restored News Scanner channel isolated across filtered pagination while the unified feed retains all channels",()=>{
  const f=fixture();f.add("scanner-old","$2M",{tag:"default",date:"2026-01-01T12:00:00.000Z"});f.add("scanner-new","$3M",{tag:"spike",date:"2026-01-02T12:00:00.000Z"});f.add("other-channel","$1M",{tag:"market_cap_under_30m"});
  const repository=new PressReleaseDashboardRepository(f.db), first=repository.listPage({channel:"news_filtered",scope:f.scope,limit:1,filters:{...DEFAULT_NEWS_FILTERS,maxCap:"5"}});
  expect(first.articles.map(row=>row.id)).toEqual(["scanner-new"]);expect(first.more).toBe(true);
@@ -142,4 +146,46 @@ it('ignores retired type and summary criteria without dropping factual market-ca
  const filters={...DEFAULT_NEWS_FILTERS,maxCap:'5',type:'earnings',summary:'available'};
  expect(f.read(filters).articles.map(a=>a.id).sort()).toEqual(['source-only','summary']);
  expect(parseNewsFilters(filters)).not.toHaveProperty('type');expect(parseNewsFilters(filters)).not.toHaveProperty('summary');
+});
+
+it("filters the all-news and News Scanner headline sources before applying the child limit", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "market-events-headlines-"));
+  try {
+    const path = join(directory, "news.sqlite");
+    const { db, add, scope } = fixture(path);
+    for (let i = 0; i < 8; i++) add(`larger-${i}`, "$60M", { date: "2026-01-10T12:00:00.000Z" });
+    add("boundary", "$20M", { type: "sec_current_report" });
+    add("filing", "$19.5M", { type: "sec_current_report", tag: "market_cap_under_30m" });
+    add("release", "$19M", { tag: "spike" });
+    const repository = new PressReleaseDashboardRepository(db);
+    const input = { scope, includePublishedAt: true, limit: 6, cap: { min: 10_000_000, max: 20_000_000, under: true } } as const;
+    const run = async (channel: "all" | "news_filtered", newsType?: "press" | "sec") => {
+      const plan = repository.headlineQueryPlan({ ...input, channel, newsType });
+      return (await readScannerHeadlinesInChild(path, plan, input)).rows.map(row => row.id);
+    };
+    expect(await run("all", "sec")).toEqual(["filing"]);
+    expect(await run("all", "press")).toEqual(["release"]);
+    expect(await run("news_filtered")).toEqual(["release"]);
+  } finally {
+    opened.pop()?.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("pages 48 market-day hours across Monday, the weekend and Thanksgiving, including eligible SEC filings", () => {
+  const { db, add, scope } = fixture();
+  add("monday", "$15M", { date: "2026-11-30T16:00:00.000Z" });
+  add("sunday", "$15M", { date: "2026-11-29T16:00:00.000Z" });
+  add("friday-filing", "$15M", { date: "2026-11-27T16:00:00.000Z", type: "sec_current_report", tag: "spike" });
+  add("thanksgiving", "$15M", { date: "2026-11-26T16:00:00.000Z" });
+  add("wednesday", "$15M", { date: "2026-11-25T18:00:00.000Z" });
+  add("too-old", "$15M", { date: "2026-11-25T16:59:00.000Z" });
+  const windows = recentMarketNewsWindows(new Date("2026-11-30T17:00:00.000Z"));
+  const repo = new PressReleaseDashboardRepository(db);
+  const input = { channel: "news_filtered" as const, scope, includePublishedAt: true, windows, limit: 2 };
+  const plan = repo.headlineQueryPlan(input);
+  const first = db.prepare(plan.sql).all(...plan.parameters) as { id: string; published_at: string }[];
+  expect(first.map(row => row.id)).toEqual(["monday", "friday-filing"]);
+  const next = repo.headlineQueryPlan({ ...input, before: { id: first[1].id, publishedAt: first[1].published_at } });
+  expect(db.prepare(next.sql).all(...next.parameters)).toMatchObject([{ id: "wednesday" }]);
 });

@@ -1,6 +1,8 @@
 "use client";
 
 
+import { MarketEventsSettingsControl, useMarketEventsSettings } from "./market-events-settings-control";
+import { filterMarketEventsHalts, marketEventsNewsParams, marketEventsNewsUrl } from "@/src/modules/scanner/live/market-events-settings";
 import { ResultChartTimeframe } from "./scanner-result-chart-controls";
 import { ScannerChartExpansionButton, ScannerExpandedChartRow, ScannerPresetMiniChart, useExpandedScannerCharts } from "./scanner-preset-chart-view";
 import { ScannerViewSettings, type ScannerView } from "./scanner-stock-cards";
@@ -36,8 +38,9 @@ type NewsCursor={publishedAt:string;id:string};
 type RecentNewsPage={articles:readonly Headline[];next:NewsCursor|null;since:string};
 type HeadlineResponse=Readonly<{articles?:readonly Headline[];easternDate?:string;previousTradingDate?:string|null;compactArticleIds?:readonly string[];status?:string}>;
 type ChannelOption=Readonly<{channel:PressReleaseChannel;label:string;href:string;subLabel?:string}>;
+const ALL_NEWS: ChannelOption = {channel:"all",label:"All news",href:"/press-releases"};
 const CHANNELS:readonly ChannelOption[]=[
-  {channel:"news_filtered",label:"PR Scanner",href:"/press-releases/news-filtered"},
+  {channel:"news_filtered",label:"News Scanner",href:"/press-releases/news-filtered"},
   {channel:"market_cap_under_30m",label:"Under $30M",subLabel:"Market Cap",href:"/press-releases/market-cap/under-30m"},
   {channel:"market_cap_30m_to_50m",label:"$30M–$50M",subLabel:"Market Cap",href:"/press-releases/market-cap/30m-50m"},
   {channel:"market_cap_50m_to_100m",label:"$50M–$100M",subLabel:"Market Cap",href:"/press-releases/market-cap/50m-100m"},
@@ -111,7 +114,11 @@ function MarketEventTable({ label, columns, children }: {
   </TableContainer>;
 }
 
-export function useMarketEventsData(haltsManaged=true, enabled=true) {
+export function useMarketEventsData(haltsManaged=true, enabled=true, ownerKey?: string, haltCodeOptions: readonly string[] = []) {
+  const settings = useMarketEventsSettings(ownerKey);
+  const headlinesUrl = marketEventsNewsUrl(settings.value);
+  const [loadedUrl, setLoadedUrl] = useState<string>();
+  const [articleUrl, setArticleUrl] = useState<string>();
   const [articles,setArticles]=useState<readonly Headline[]|null>(null);
   const [headlinesUnavailable,setHeadlinesUnavailable]=useState(false);
   const [dates,setDates]=useState<{today:string;previous:string|null}|null>(null);
@@ -125,9 +132,10 @@ export function useMarketEventsData(haltsManaged=true, enabled=true) {
     let active=true,articleTimer:ReturnType<typeof setTimeout>|undefined,haltTimer:ReturnType<typeof setTimeout>|undefined;
     const loadArticles=async()=>{
       try{
-        const response=await fetch("/api/platform/news/workspace-scanner?view=expanded-summary&channel=news_filtered",{cache:"no-store",signal:controller.signal});
+        const response=await fetch(headlinesUrl,{cache:"no-store",signal:controller.signal});
         if (!active) return;
         if (response.status === 401 || response.status === 403) {
+          setLoadedUrl(headlinesUrl);
           setArticles(null);
           setDates(null);
           setHeadlinesUnavailable(true);
@@ -135,8 +143,8 @@ export function useMarketEventsData(haltsManaged=true, enabled=true) {
         }
         if (!response.ok) throw Error();
         const result=await response.json() as HeadlineResponse,next=(result.articles??[]);
-        if(active){setHeadlinesUnavailable(false);setArticles(next);setDates(result.easternDate?{today:result.easternDate,previous:result.previousTradingDate??null}:null);if(Array.isArray(result.compactArticleIds))setCompactArticleIds(result.compactArticleIds);}
-      }catch{if(active)setHeadlinesUnavailable(true);}
+        if(active){setLoadedUrl(headlinesUrl);setHeadlinesUnavailable(false);setArticleUrl(headlinesUrl);setArticles(next);setDates(result.easternDate?{today:result.easternDate,previous:result.previousTradingDate??null}:null);if(Array.isArray(result.compactArticleIds))setCompactArticleIds(result.compactArticleIds);}
+      }catch{if(active){setLoadedUrl(headlinesUrl);setHeadlinesUnavailable(true);}}
       finally{if(active)articleTimer=setTimeout(()=>void loadArticles(),30_000);}
     };
     const loadHalts=async()=>{
@@ -146,11 +154,12 @@ export function useMarketEventsData(haltsManaged=true, enabled=true) {
     };
     void loadArticles();if(!haltsManaged)void loadHalts();
     return()=>{active=false;clearTimeout(articleTimer);clearTimeout(haltTimer);controller.abort();};
-  },[haltsManaged,enabled]);
+  },[haltsManaged,enabled,headlinesUrl]);
   const compactArticles=useMemo(()=>{
-    if(!articles||!dates)return [];
+    if(!articles||!dates||articleUrl!==headlinesUrl)return [];
+    if(!settings.value.scannerOnly)return articles.slice(0,10);
     return selectCompactArticles(articles,dates,new Set(compactArticleIds));
-  },[articles,dates,compactArticleIds]);
+  },[articles,dates,compactArticleIds,articleUrl,headlinesUrl,settings.value.scannerOnly]);
   useEffect(()=>{
     const symbols=[...new Set(compactArticles.map(article=>article.ticker))];
     if(!symbols.length)return;
@@ -162,7 +171,7 @@ export function useMarketEventsData(haltsManaged=true, enabled=true) {
     return()=>request.abort();
   },[compactArticles]);
 
-  return {articles,headlinesUnavailable,setArticles,dates,setDates,floatByTicker,exchangeByTicker,halts,compactArticles};
+  return {articles:articleUrl===headlinesUrl?articles:null,headlinesUnavailable:loadedUrl===headlinesUrl&&headlinesUnavailable,settings,haltCodeOptions,setArticles,dates,setDates,floatByTicker,exchangeByTicker,halts,compactArticles};
 }
 
 export function ScreenerPressReleaseBoard({onOpenChart,managedActiveHalts,haltSourceUnavailable,data,compact=false,standalone=false,view: controlledView,onViewChange}:{onOpenChart?:(row:ScannerChartTarget)=>void;managedActiveHalts?:readonly ScannerActiveHalt[];haltSourceUnavailable?:boolean;data:ReturnType<typeof useMarketEventsData>;compact?:boolean;standalone?:boolean;view?:ScannerView;onViewChange?:(view:ScannerView)=>void}){
@@ -174,6 +183,9 @@ export function ScreenerPressReleaseBoard({onOpenChart,managedActiveHalts,haltSo
     ? <Box sx={{position:"sticky",left:0,width:"100cqw",minWidth:0,boxSizing:"border-box",px:0.5,pb:0.5}}>
         <ScannerPresetMiniChart symbol={symbol} emphasized={view==="chart"} headerTimeframe={view==="chart"}/>
       </Box> : null;
+  const settings = data.settings;
+  const initialNewsChannel = settings.value.scannerOnly ? "news_filtered" : "all";
+  const drawerChannels = settings.value.scannerOnly ? CHANNELS : [ALL_NEWS,...CHANNELS];
   const [drawerOpen,setDrawerOpen]=useState(false);
   const [channel,setChannel]=useState<PressReleaseChannel>("news_filtered");
   const [channelLoading,setChannelLoading]=useState(false);
@@ -196,7 +208,8 @@ export function ScreenerPressReleaseBoard({onOpenChart,managedActiveHalts,haltSo
     newsRequest.current=request;
     if(mode!=="refresh"){setChannelLoading(true);setNewsError(false);}
     try{
-      const params=new URLSearchParams({view:"recent",channel:next});
+      const params=next===initialNewsChannel ? marketEventsNewsParams(settings.value,"recent")
+        : new URLSearchParams({view:"recent",channel:next});
       if(cursor){params.set("before",cursor.publishedAt);params.set("beforeId",cursor.id);}
       const response=await fetch(`/api/platform/news/workspace-scanner?${params}`,{cache:"no-store",signal:request.signal});
       if(!response.ok)throw Error();
@@ -239,16 +252,16 @@ export function ScreenerPressReleaseBoard({onOpenChart,managedActiveHalts,haltSo
     catch{/* Keep list available for retry. */}finally{if(requestRef.current===request)setOpening(false);}
   };
   const back=()=>{setSelected(null);requestAnimationFrame(()=>{if(listRef.current)listRef.current.scrollTop=scrollByChannel.current[channel]??0;});};
-  const active=managedActiveHalts??selectActiveScannerHalts(halts?.rows??[]),visibleChannel=page?.articles??[];
-  const selectedDefinition=CHANNELS.find(item=>item.channel===channel)!;
+  const active=filterMarketEventsHalts(managedActiveHalts??selectActiveScannerHalts(halts?.rows??[]),settings.value,data.haltCodeOptions),visibleChannel=page?.articles??[];
+  const selectedDefinition=drawerChannels.find(item=>item.channel===channel)??ALL_NEWS;
   const showCharts=view==="chart"||expanded.size>0;
   const openRelease = (item: Headline) => {
     setDrawerOpen(true);
-    loadChannel("news_filtered");
+    loadChannel(initialNewsChannel);
     void openArticle(item);
   };
   const moreNews = <Box sx={{borderTop:1,borderColor:"divider",px:0.75,py:0.55}}>
-    <Link component="button" onClick={()=>{setDrawerOpen(true);void loadChannel("news_filtered");}} sx={{fontSize:"0.7rem"}} type="button" underline="hover">More news</Link>
+    <Link component="button" onClick={()=>{setDrawerOpen(true);void loadChannel(initialNewsChannel);}} sx={{fontSize:"0.7rem"}} type="button" underline="hover">More news</Link>
   </Box>;
   const fullTable = standalone && view === "table";
   const activeHaltColumns = ["Ticker", "Halt time (ET)", "Reason", "Quote (ET)", "Trade (ET)"];
@@ -261,11 +274,12 @@ export function ScreenerPressReleaseBoard({onOpenChart,managedActiveHalts,haltSo
     <Stack direction="row" sx={{alignItems:"flex-start",justifyContent:"space-between",mb:0.6,minHeight:22}}>
       <Stack direction="row" sx={{alignItems:"center",gap:0.4}}><Typography component="h2" variant="h2">Market Events</Typography>
         <Tooltip title="Shows stocks currently halted today and the latest press releases. Resumed and previous-day halts are removed."><IconButton aria-label="Explain Market Events" size="small" sx={{p:0.2}}><InfoOutlinedIcon sx={{fontSize:15}}/></IconButton></Tooltip>
+        <MarketEventsSettingsControl settings={settings} haltCodeOptions={data.haltCodeOptions}/>
       </Stack>
 
       <ScannerViewSettings marketEvents viewLocked={standalone} label="Market Events" view={view} onViewChange={onViewChange??setLocalView}/>
     </Stack>
-    {haltSourceUnavailable && <Typography role="status" color="text.secondary" sx={{fontSize:"0.65rem",mb:0.5}}>Halt status unavailable</Typography>}
+    {settings.value.showHalts && haltSourceUnavailable && <Typography role="status" color="text.secondary" sx={{fontSize:"0.65rem",mb:0.5}}>Halt status unavailable</Typography>}
     {active.length ? fullTable ?
       <MarketEventTable label="Current halts" columns={activeHaltColumns}>
         {active.map(halt=>{
@@ -313,7 +327,7 @@ export function ScreenerPressReleaseBoard({onOpenChart,managedActiveHalts,haltSo
           })}
         </MarketEventTable>
         {moreNews}
-      </> : <Box aria-label="Latest PR Scanner releases" role="region" sx={theme=>({...scannerScrollStyles(theme),flex:{xs:"0 0 auto",md:"1 1 0"},maxHeight:{xs:standalone?"none":showCharts?300:126,md:"none"},minHeight:0,containerType:"inline-size",overflowX:"auto",overflowY:"auto"})}>{!compactArticles.length&&<Typography color="text.secondary" sx={{p:1}} variant="body2">No recent press releases.</Typography>}{compactArticles.map(article=><Box key={article.id}><Stack direction="row" sx={{alignItems:"center"}}>{chartToggle("news:"+article.id,article.ticker)}<CompactPrRow standalone={standalone} chartView={view==="chart"} article={article} exchange={exchangeByTicker[article.ticker]} float={floatByTicker[article.ticker]} older={Boolean(dates&&easternDate(article.publishedAt)!==dates.today)} onOpen={openRelease} onOpenChart={onOpenChart}/></Stack>{chartPanel("news:"+article.id,article.ticker)}</Box>)}
+      </> : <Box aria-label={settings.value.scannerOnly?"Latest News Scanner releases":"Latest news"} role="region" sx={theme=>({...scannerScrollStyles(theme),flex:{xs:"0 0 auto",md:"1 1 0"},maxHeight:{xs:standalone?"none":showCharts?300:126,md:"none"},minHeight:0,containerType:"inline-size",overflowX:"auto",overflowY:"auto"})}>{!compactArticles.length&&<Typography color="text.secondary" sx={{p:1}} variant="body2">No recent press releases.</Typography>}{compactArticles.map(article=><Box key={article.id}><Stack direction="row" sx={{alignItems:"center"}}>{chartToggle("news:"+article.id,article.ticker)}<CompactPrRow standalone={standalone} chartView={view==="chart"} article={article} exchange={exchangeByTicker[article.ticker]} float={floatByTicker[article.ticker]} older={Boolean(dates&&easternDate(article.publishedAt)!==dates.today)} onOpen={openRelease} onOpenChart={onOpenChart}/></Stack>{chartPanel("news:"+article.id,article.ticker)}</Box>)}
         {moreNews}</Box>}
     {opening?<Typography color="text.secondary" role="status" variant="caption">Opening article…</Typography>:null}
   </DashboardPanel></Box>
@@ -323,10 +337,10 @@ export function ScreenerPressReleaseBoard({onOpenChart,managedActiveHalts,haltSo
         <Typography component="h2" sx={{fontWeight:850}} variant="h6">Recent News</Typography><IconButton aria-label="Close Recent News" onClick={closeDrawer}><CloseRoundedIcon/></IconButton>
       </Stack>
       <Tabs aria-label="Recent News lists" onChange={(_,next:PressReleaseChannel)=>void loadChannel(next)} value={channel} variant="scrollable" scrollButtons="auto" sx={{borderBottom:1,borderColor:"divider",px:1}}>
-        {CHANNELS.map(item=><Tab aria-label={item.subLabel?`${item.label} ${item.subLabel}`:item.label} key={item.channel} label={item.subLabel?<Stack sx={{alignItems:"center",lineHeight:1}}><Box component="span">{item.label}</Box><Box component="span" sx={{fontSize:"0.56rem",fontWeight:600,mt:0.35,textTransform:"none"}}>{item.subLabel}</Box></Stack>:item.label} value={item.channel}/>)}
+        {drawerChannels.map(item=><Tab aria-label={item.subLabel?`${item.label} ${item.subLabel}`:item.label} key={item.channel} label={item.subLabel?<Stack sx={{alignItems:"center",lineHeight:1}}><Box component="span">{item.label}</Box><Box component="span" sx={{fontSize:"0.56rem",fontWeight:600,mt:0.35,textTransform:"none"}}>{item.subLabel}</Box></Stack>:item.label} value={item.channel}/>)}
       </Tabs>
       <Stack direction="row" sx={{alignItems:"center",justifyContent:"space-between",px:2,py:1}}>
-        <Typography color="text.secondary" variant="caption">Last 48 hours</Typography><Link href={selectedDefinition.href} underline="hover">Open full news page</Link>
+        <Typography color="text.secondary" variant="caption">Last 48 hours · market days</Typography><Link href={selectedDefinition.href} underline="hover">Open full news page</Link>
       </Stack>
       {channelLoading&&!page?<Box sx={{display:"grid",flex:1,placeItems:"center"}}><CircularProgress size={24}/></Box>:<Box ref={listRef} aria-label={`${selectedDefinition.label} articles`} role="region" sx={theme=>({...scannerScrollStyles(theme),flex:1,minHeight:0,overflow:"auto"})}>
         {!visibleChannel.length&&!newsError?<Typography color="text.secondary" sx={{p:3,textAlign:"center"}}>No releases in the last 48 hours.</Typography>:visibleChannel.map(article=><ButtonBase key={article.id} onClick={()=>void openArticle(article)}

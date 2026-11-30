@@ -37,7 +37,9 @@ import { parseCandleHistorySettings } from "../../market-data/candle-history/set
 import { parseArchiveRead } from "../../market-data/candle-history/transport";
 import { nativeDailyScannerContext } from "./native-daily-scanner-context";
 
-type Client = { symbol: string; daily:boolean; wire?:boolean; response: ServerResponse };
+import { MAX_SHARED_ALPACA_CHARTS, parseMiniChartStreams } from "./mini-chart-stream-contract";
+
+type Client = { symbol: string; daily:boolean; wire?:boolean; mini?:boolean; response: ServerResponse };
 type ReadVerifiedLevelsHistory = (request: AlpacaHistoryRequest, signal: AbortSignal) => Promise<{
   history: AlpacaHistoryResult;
   qualified: QualifiedInputSeries;
@@ -159,7 +161,8 @@ export function createAlpacaGateway(options: GatewayOptions) {
   let retryCount = 0, stopped = false, requests = 0, windowStart = Date.now();
   const send = (client: Client, event: string, value: unknown) => {
     if (client.response.writableLength > 256_000) { client.response.destroy(); return; }
-    client.response.write(`event: ${event}\ndata: ${JSON.stringify(client.wire ? encodeGatewayWire("stream",value) : value)}\n\n`);
+    const data = client.mini ? { ...(value as object), symbol: client.symbol, daily: client.daily } : value;
+    client.response.write(`event: ${event}\ndata: ${JSON.stringify(client.wire ? encodeGatewayWire("stream",data) : data)}\n\n`);
   };
   const status = (state: string) => { for (const client of clients) send(client, "status", { state, adjustment: "split", basisDate: easternClock(Date.now()).date }); };
   const sendTradingStatus=(client:Client)=>send(client,"trading-status",{symbol:client.symbol,available:authenticated&&statusesSubscribed,status:authenticated&&statusesSubscribed?tradingStatuses.read(client.symbol):null});
@@ -680,7 +683,8 @@ export function createAlpacaGateway(options: GatewayOptions) {
         response.setHeader("Content-Type", "application/json");
         reply({ feed: "sip", connected: authenticated, snapshots: Object.fromEntries(requested.map(symbol => [symbol, quotes.has(symbol) ? { ...quotes.get(symbol), tradingStatus:statusesSubscribed?tradingStatuses.read(symbol):null, adjustedPreviousClose: splitReference.read(adjustedCloses[symbol] ?? null, tradingStatuses.read(symbol)) } : null])), sessionTotals: totals }); return;
       }
-      const symbol = chartSymbol(url.searchParams.get("symbol") ?? "");
+      const mini = url.pathname === "/stream" && url.searchParams.has("symbols");
+      const symbol = mini ? "" : chartSymbol(url.searchParams.get("symbol") ?? "");
       if (url.pathname === "/overnight") {
         const payload = await rest.get("/v2/stocks/trades/latest", new URLSearchParams({ symbols: symbol, feed: "boats" })) as { trades?: Record<string, unknown> };
         response.setHeader("Content-Type", "application/json"); reply({ feed: "boats", symbol, trade: payload.trades?.[symbol] ?? null });
@@ -690,35 +694,49 @@ export function createAlpacaGateway(options: GatewayOptions) {
         response.setHeader("Content-Type", "application/json");
         reply({ symbol, feed: "sip", baseTimeframe: daily ? "1D" : "1m", adjustment: "split", basisDate: easternClock(Date.now()).date, bars,...(!daily?{calendar:await chartCalendar.forBars(bars)}:{}) });
       } else if (url.pathname === "/stream") {
-        const chartSymbols = new Set([...clients].map(client => client.symbol));
-        if (clients.size >= 16 || (!chartSymbols.has(symbol) && chartSymbols.size >= 8)) throw Error("busy");
+        const requested = mini ? parseMiniChartStreams(url.searchParams.get("symbols")!) :
+          [{symbol, daily: url.searchParams.get("daily")==="1"}];
+        const minis = [...clients].filter(client => client.mini);
+        if (clients.size + requested.length > MAX_SHARED_ALPACA_CHARTS ||
+          mini && new Set(minis.map(client => client.response)).size >= 16) throw Error("busy");
         response.writeHead(200, { "Content-Type": "text/event-stream", "X-Accel-Buffering": "no" });
         response.write("retry: 3000\n\n");
-        const daily=url.searchParams.get("daily")==="1",bookKey=`${symbol}|${daily}`;
-        const client = { symbol, daily, response, wire:operation!==null }; clients.add(client);
-        const detachOvernight = !daily && url.searchParams.get("overnight") === "1" ? overnightFeed?.add(symbol, {
-          status: state => send(client, "overnight-status", { state }),
-          price: price => send(client, "overnight-price", price),
-          bar: (bar, provisional) => send(client, "overnight-bar", { bar, daily: false, provisional }),
-        }) : undefined;
-        if(!chartBooks.has(bookKey))chartBooks.set(bookKey,new ChartLiveBook(symbol,rest,daily));
-        for(const bar of chartBooks.get(bookKey)!.snapshot())send(client,"bar",{bar,daily,provisional:true});
-        for (const revision of corrections.values(symbol)) send(client, "chart-correction", parseChartCorrection(revision));
-        send(client, "status", { state: authenticated ? "connected" : "connecting" });
-        sendTradingStatus(client);
+        const detach: Array<() => void> = [];
+        for (const {symbol,daily} of requested) {
+          const bookKey=`${symbol}|${daily}`;
+          const client = { symbol, daily, response, wire:operation!==null, mini }; clients.add(client);
+          const detachOvernight = !mini && !daily && url.searchParams.get("overnight") === "1" ? overnightFeed?.add(symbol, {
+            status: state => send(client, "overnight-status", { state }),
+            price: price => send(client, "overnight-price", price),
+            bar: (bar, provisional) => send(client, "overnight-bar", { bar, daily: false, provisional }),
+          }) : undefined;
+          detach.push(() => {
+            detachOvernight?.(); clients.delete(client);
+            if(![...clients].some(item=>item.symbol===symbol&&item.daily===daily)){chartBooks.get(bookKey)?.invalidate();chartBooks.delete(bookKey);}
+          });
+          if(!chartBooks.has(bookKey))chartBooks.set(bookKey,new ChartLiveBook(symbol,rest,daily));
+          for(const bar of chartBooks.get(bookKey)!.snapshot())send(client,"bar",{bar,daily,provisional:true});
+          for (const revision of corrections.values(symbol)) send(client, "chart-correction", parseChartCorrection(revision));
+          send(client, "status", { state: authenticated ? "connected" : "connecting" });
+          if(!mini)sendTradingStatus(client);
+        }
         subscribe(); connect();
         const heartbeat = setInterval(() => response.write(": heartbeat\n\n"), 15_000);
         response.on("close", () => {
-          clearInterval(heartbeat); detachOvernight?.(); clients.delete(client);
-          if(![...clients].some(item=>item.symbol===symbol&&item.daily===daily)){chartBooks.get(bookKey)?.invalidate();chartBooks.delete(bookKey);}
+          clearInterval(heartbeat);
+          for (const release of detach) release();
           if (!needsSocket()) { clearTimeout(retry); const old = socket; socket = null; authenticated = false; old?.close(); }
-          else if (!symbols().includes(symbol) && authenticated && socket?.readyState === WebSocket.OPEN) unsubscribeForeground([symbol]);
+          else if(authenticated && socket?.readyState === WebSocket.OPEN) {
+            const current = new Set(symbols());
+            const removed = [...new Set(requested.map(item=>item.symbol))].filter(ticker=>!current.has(ticker));
+            if (removed.length) unsubscribeForeground(removed);
+          }
         });
       } else { response.writeHead(404); response.end(); }
     } catch (error) {
       if (response.headersSent) { response.destroy(); return; }
       const code = error instanceof Error ? error.message : "provider_unavailable";
-      const status = ["invalid_symbol", "invalid_history_request", "invalid_scanner_signal_bars", "invalid_archive_query", "invalid_trade_revision_request"].includes(code) ? 400 : code === "busy" ? 429 : 502;
+      const status = ["invalid_symbol", "invalid_mini_stream", "invalid_history_request", "invalid_scanner_signal_bars", "invalid_archive_query", "invalid_trade_revision_request"].includes(code) ? 400 : code === "busy" ? 429 : 502;
       response.writeHead(status, { "Content-Type": "application/json" });
       response.end(JSON.stringify({ error: status === 400 ? operation?"invalid_request":"invalid_symbol" : status === 429 ? "busy" : operation?"market_unavailable":"provider_unavailable" }));
     }

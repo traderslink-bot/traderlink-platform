@@ -1,5 +1,6 @@
 "use client";
 
+import { scannerFallTime } from "./scanner-fall-time";
 import { presetChartMetrics } from "./scanner-preset-chart-metrics";
 import { ScanChartTimeframe, ResultChartTimeframe } from "./scanner-result-chart-controls";
 import { ScannerPresetMiniChart } from "./scanner-preset-chart-view";
@@ -220,9 +221,9 @@ export function ScannerStockCards<Row extends ScannerCardRow>({ rows, screen, no
       const post = screen === "gainers" && live?.gainBasis === "today_regular_close";
       const mainVolume = scannerPrimaryVolumeField(post);
       const volumeStats = ([mainVolume, ...selected.filter(metric => metric !== mainVolume)] as const)
-        .map(metric => [scannerVolumeLabel(metric), shares(row[metric] ?? null)]);
+        .map(metric => [scannerVolumeLabel(metric,mainVolume==="postMarketVolume"), shares(row[metric] ?? null)]);
       const stats = hod ? [
-        ...volumeStats,["Float",shares(row.float)],["High",price(hod.referenceHigh)],["Spread",scannerPercent(row.spreadPercent, "—")],
+        ...volumeStats,["Float",shares(row.float)],["High",price(hod.referenceHigh)],["Fall time",scannerFallTime(hod.fallTimeSeconds ?? hod.rapidDrop?.durationSeconds)],["Spread",scannerPercent(row.spreadPercent, "—")],
       ] : [
         ...volumeStats,["Float",shares(row.float)],["T/O",formatScannerFloatTurnover(row,mainVolume)],
         live ? ["RVOL",scannerRelativeVolume(live.relativeVolume, "—")] : ["Spread",scannerPercent(row.spreadPercent, "—")],

@@ -355,7 +355,14 @@ describe("private Alpaca gateway", () => {
     const auth = { headers: { Authorization: "Bearer test-token" } };
     try {
       const first = await fetch(url, auth), second = await fetch(url, auth);
+      const mini = await fetch(url.replace("symbol=AAPL", "symbols=AAA:0,BBB:0,CCC:0,DDD:0,EEE:0,FFF:0,GGG:0,HHH:0,III:1"), auth);
+      expect(mini.status).toBe(200);
+      const miniReader = mini.body!.getReader();
+      let miniOutput = "";
+      while (!miniOutput.includes('"symbol":"III","daily":true')) miniOutput += new TextDecoder().decode((await miniReader.read()).value);
+      expect(miniOutput).toContain('"symbol":"AAA","daily":false');
       expect(sockets).toHaveLength(1);
+      await miniReader.cancel();
       await first.body!.cancel();
       await vi.waitFor(() => expect(sockets[0].sent.some(command => command.action === "subscribe")).toBe(true));
       expect(sockets[0].close).not.toHaveBeenCalled();

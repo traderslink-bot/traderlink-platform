@@ -157,7 +157,7 @@ export function PressReleaseFeed({
         sx={{ alignItems: { md: "flex-start" }, justifyContent: "space-between" }}
       >
         <Box>
-          <Typography component="h1" variant="h1">{channel === "news_filtered" ? "PR Scanner" : definition.label}</Typography>
+          <Typography component="h1" variant="h1">{channel === "news_filtered" ? "News Scanner" : definition.label}</Typography>
 
         </Box>
       </Stack>

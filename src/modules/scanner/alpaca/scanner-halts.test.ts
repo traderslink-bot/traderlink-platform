@@ -54,6 +54,7 @@ it("shows SMX and OMH pauses with matching schedules, retains quote-only pauses,
     const response = await GET(new Request("http://local.test/api/screeners/live"));
     expect(response.status).toBe(200);
     const model = await response.json() as ScannerReadModel;
+    expect(model.marketEventsHaltCodes).toEqual(["T1", "T2", "T5", "T6", "T12", "LUDP", "LUDS", "P", "D", "A", "M"]);
     await act(async () => root.render(createElement(Card, { model })));
     return model.activeHalts ?? [];
   };
@@ -67,7 +68,7 @@ it("shows SMX and OMH pauses with matching schedules, retains quote-only pauses,
     send("PRE", "H", "12:50:00", "T1");
     send("ETF", "H", "15:00:00.100", "T8");
     send("NONC", "H", "15:00:00.200", "H4");
-    send("SMX", "P", "15:00:00.500"); send("OMH", "H", "15:00:01.500");
+    send("SMX", "P", "15:00:01.500"); send("OMH", "H", "15:00:01.500");
     const first = await update("15:00:02");
     expect(first).toHaveLength(2);
     expect(rows()).toContain("SMX");

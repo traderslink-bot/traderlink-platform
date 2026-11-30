@@ -1,10 +1,11 @@
 "use client";
 
-import { aggregateCandles, candleBucket, easternDayStart, type Candle } from "@/src/modules/scanner/alpaca/candles";
+import { aggregateCandles, candleBucket, type Candle } from "@/src/modules/scanner/alpaca/candles";
 import { parseChartCorrection } from "@/src/modules/scanner/alpaca/chart-correction";
 import { MINI_CHART_BAR_LIMIT, type MiniChartFrame, type MiniChartHistory } from "@/src/modules/scanner/alpaca/mini-chart-history";
 import { easternClock } from "@/src/modules/scanner/live/sessions";
-import { observeSharedChartStream, sharedChartStream, type ChartStreamHandle } from "./shared-chart-data";
+import { observeSharedChartStream } from "./shared-chart-data";
+import { watchMiniChartStream } from "./mini-chart-stream";
 
 const MAX_PENDING_HISTORY = 4;
 const MAX_CACHED_CHARTS = 96;
@@ -15,7 +16,7 @@ const BROKER_HISTORY_REFRESH = 60_000;
 
 export type MiniChartSource = {
   symbol: string; frame: MiniChartFrame; generation: string; scope: string;
-  barsEndpoint: string; streamEndpoint: string; broker: boolean;
+  barsEndpoint: string; streamEndpoint: string; broker: boolean; limit?: number;
 };
 type Status = "loading" | "history" | "live" | "stale" | "unavailable";
 export type MiniChartSnapshot = { bars: Candle[]; at: number; status: Status };
@@ -58,7 +59,7 @@ function validPage(page: MiniChartHistory, day: string) {
 class MiniChartEntry {
   private readonly listeners = new Set<Listener>();
   private warm = 0;
-  private stream?: ChartStreamHandle;
+  private stream?: ReturnType<typeof watchMiniChartStream>;
   private stopObserving?: () => void;
   private job?: Job;
   private poll?: ReturnType<typeof setInterval>;
@@ -83,7 +84,7 @@ class MiniChartEntry {
   constructor(private readonly source: MiniChartSource) {}
 
   get busy() { return Boolean(this.listeners.size || this.warm || this.job); }
-  private get daily() { return this.source.frame === "1D"; }
+  private get limit() { return this.source.limit ?? MINI_CHART_BAR_LIMIT; }
   private get recentHistory() {
     const now = Date.now();
     return this.page && this.page.basisDate === easternClock(now).date &&
@@ -173,7 +174,7 @@ class MiniChartEntry {
     const historical = this.page.bars.filter(bar => bar.time < start);
     const current = aggregateCandles(this.tail.values(), this.source.frame);
     const bars = [...historical, ...current].filter(bar => !this.withheldBuckets.has(bar.time))
-      .slice(-MINI_CHART_BAR_LIMIT);
+      .slice(-this.limit);
     this.notify({ bars, at: bars.at(-1)?.time ?? 0, status });
   }
 
@@ -193,10 +194,10 @@ class MiniChartEntry {
       const basis = easternClock(now).date;
       const previous = this.page;
       const from = previous ? previous.through + 1 - 60_000 : 0;
-      const delta = !force && (!this.daily || this.source.broker) && previous?.complete && previous.basisDate === basis &&
+      const delta = !force && previous?.complete && previous.basisDate === basis &&
         now - from <= CATCH_UP_LIMIT && from > 0 && from % 60_000 === 0;
       const query = new URLSearchParams({
-        symbol: this.source.symbol, daily: this.daily ? "1" : "0", history: "1",
+        symbol: this.source.symbol, daily: "0", history: "1", miniLimit: String(this.limit),
         miniFrame: this.source.frame, generation: this.source.generation,
         ...(delta ? { catchUpFrom: String(from) } : {}),
       });
@@ -256,7 +257,7 @@ class MiniChartEntry {
       this.correctedBase.add(time);
       this.withheldBuckets.add(this.bucket(time));
     }
-    this.page = { ...page, bars: [...history, ...page.bars] };
+    this.page = { ...page, bars: [...history, ...page.bars].slice(-this.limit) };
     for (const [time,{bar,confirmed}] of this.staged) {
       if (time < page.tailStart || !confirmed && this.correctedBase.has(time)) continue;
       if (bar) this.tail.set(time,bar);
@@ -270,7 +271,7 @@ class MiniChartEntry {
   }
 
   private bucket(time: number) {
-    return this.daily ? easternDayStart(time) : candleBucket(time, this.source.frame);
+    return candleBucket(time, this.source.frame);
   }
 
   private trimTail() {
@@ -279,14 +280,14 @@ class MiniChartEntry {
     const start = this.bucket(this.bucket(last) - 60);
     if (start <= this.page.tailStart) return;
     const finished = aggregateCandles(this.tail.values(), this.source.frame).filter(bar => bar.time < start);
-    this.page.bars = [...this.page.bars.filter(bar => bar.time < this.page!.tailStart), ...finished].slice(-MINI_CHART_BAR_LIMIT);
+    this.page.bars = [...this.page.bars.filter(bar => bar.time < this.page!.tailStart), ...finished].slice(-this.limit);
     this.page.tailStart = start;
     for (const time of this.tail.keys()) if (time < start) this.tail.delete(time);
   }
 
   private connect() {
     const query = new URLSearchParams({
-      symbol:this.source.symbol,daily:this.daily?"1":"0",generation:this.source.generation,
+      symbol:this.source.symbol,daily:"0",generation:this.source.generation,
       ...(!this.source.broker ? {mini:"1"} : {}),
     });
     const url = this.source.streamEndpoint + "?" + query;
@@ -310,7 +311,7 @@ class MiniChartEntry {
     });
     events.addEventListener("bar", event => {
       const { bar, daily } = decodeMessage(event);
-      if (!validBar(bar) || daily !== this.daily || this.correctedBase.has(bar.time)) return;
+      if (!validBar(bar) || daily !== false || this.correctedBase.has(bar.time)) return;
       if (this.page && easternClock(Date.now()).date !== this.page.basisDate) { this.requestHistory(true); return; }
       if (this.job || !this.page) {
         this.staged.set(bar.time, {bar,confirmed:false});
@@ -325,9 +326,9 @@ class MiniChartEntry {
       try {
         const row = parseChartCorrection(decodeMessage(event));
         if (row.symbol !== this.source.symbol) return;
-        const time = this.daily ? easternDayStart(row.minute) : row.minute;
+        const time = row.minute;
         this.correctedBase.add(time);
-        if (this.daily || !this.page || row.minute < this.page.tailStart ||
+        if (!this.page || row.minute < this.page.tailStart ||
           easternClock(row.minute * 1_000).date !== this.page.basisDate) {
           this.withheldBuckets.add(this.bucket(time));
           this.publish(this.page ? "stale" : "loading");
@@ -346,7 +347,7 @@ class MiniChartEntry {
         minutes.some(time => !Number.isSafeInteger(time) || time <= 0 || time % 60)) return;
       this.lastNotice = revision;
       for (const minute of minutes as number[]) {
-        const time = this.daily ? easternDayStart(minute) : minute;
+        const time = minute;
         this.correctedBase.add(time);
         this.staged.delete(time);
         this.withheldBuckets.add(this.bucket(time));
@@ -362,11 +363,8 @@ class MiniChartEntry {
       // Only a regular chart with this symbol, native frame, connection and price basis can supply updates.
       this.stopObserving = observeSharedChartStream(url, receive);
     } else {
-      const stream = this.stream = sharedChartStream(url, false, this.source.scope);
-      for (const type of ["status", "bar", "chart-correction", "history-correction"]) {
-        stream.addEventListener(type, event => receive(event as MessageEvent));
-      }
-      stream.onerror = stale;
+      this.stream = watchMiniChartStream(this.source.streamEndpoint, this.source.generation, this.source.scope,
+        this.source.symbol, this.daily, receive);
     }
   }
 

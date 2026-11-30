@@ -38,7 +38,8 @@ it("limits history to four, prioritizes visible charts and shares matching scope
     const entry=miniChartEntry(source("SEEN","queue"));
     stop.add(entry.watch(()=>{}));stop.add(entry.watch(()=>{}));
     expect(starts).toEqual(["AAA","BBB","CCC","DDD"]);
-    expect(FakeStream.opened).toHaveLength(5);
+    await vi.waitFor(()=>expect(FakeStream.opened).toHaveLength(1));
+    expect(new URL(FakeStream.opened[0].url,"https://test.invalid").searchParams.get("symbols")).toBe("AAA:0,BBB:0,CCC:0,DDD:0,SEEN:0");
     expect(FakeStream.opened.some(item=>item.url.includes("WARM"))).toBe(false);
     pending.shift()!();
     await vi.waitFor(()=>expect(starts[4]).toBe("SEEN"));
@@ -47,9 +48,9 @@ it("limits history to four, prioritizes visible charts and shares matching scope
     pending.shift()!();
     const other=miniChartEntry(source("SEEN","another-account","5m"));
     stop.add(other.watch(()=>{}));
-    expect(FakeStream.opened).toHaveLength(6);
+    await vi.waitFor(()=>expect(FakeStream.opened).toHaveLength(2));
   } finally { for (const done of stop) done(); for (const finish of pending) finish(); }
-  expect(FakeStream.opened.every(item=>item.readyState===2)).toBe(true);
+  await vi.waitFor(()=>expect(FakeStream.opened.every(item=>item.readyState===2)).toBe(true));
 });
 
 it("retains a snapshot, catches up a bounded interval and keeps corrections above stale stream bars",async()=>{
@@ -62,21 +63,24 @@ it("retains a snapshot, catches up a bounded interval and keeps corrections abov
   let stop=entry.watch(value=>{snapshot=value;});
   try {
     await vi.waitFor(()=>expect(snapshot?.bars[0]?.high).toBe(5));
+    await vi.waitFor(()=>expect(FakeStream.opened).toHaveLength(1));
     const first=FakeStream.opened.at(-1)!;
-    first.send("chart-correction",{symbol:"POM",minute:time,bar:bar(time,4.5)});
-    first.send("bar",{daily:false,bar:bar(time,38)});
+    first.send("chart-correction",{symbol:"POM",daily:false,minute:time,bar:bar(time,4.5)});
+    first.send("bar",{symbol:"OTHER",daily:false,bar:bar(time+60,38)});
+    expect(snapshot?.bars).toHaveLength(1);
+    first.send("bar",{symbol:"POM",daily:false,bar:bar(time,38)});
     expect(snapshot?.bars[0].high).toBe(4.5);
     stop();
-    expect(first.readyState).toBe(2);
+    await vi.waitFor(()=>expect(first.readyState).toBe(2));
     vi.setSystemTime(now+180_000);
     stop=entry.watch(value=>{snapshot=value;});
     expect(snapshot?.bars[0].high).toBe(4.5);
     expect(snapshot?.status).toBe("stale");
-    FakeStream.opened.at(-1)!.send("status",{state:"connected"});
-    expect(snapshot?.status).toBe("stale");
+    await vi.waitFor(()=>expect(FakeStream.opened).toHaveLength(2));
+    FakeStream.opened.at(-1)!.send("status",{symbol:"POM",daily:false,state:"connected"});
     expect(reads.mock.calls[1][0]).toContain("catchUpFrom=");
     await vi.waitFor(()=>expect(snapshot?.status).toBe("live"));
-  } finally { stop(); }
+  } finally { stop(); await vi.waitFor(()=>expect(FakeStream.opened.every(item=>item.readyState===2)).toBe(true)); }
 });
 
 it("borrows only the matching ordinary broker stream and lets the final owner release it", async()=>{
@@ -88,7 +92,6 @@ it("borrows only the matching ordinary broker stream and lets the final owner re
   const stop = [
     miniChartEntry(pom).watch(value=>snap.set("POM",value)),
     miniChartEntry({...pom,symbol:"VIVS"}).watch(value=>snap.set("VIVS",value)),
-    miniChartEntry({...pom,frame:"1D"}).watch(value=>snap.set("daily",value)),
     miniChartEntry({...pom,generation:"b".repeat(64)}).watch(value=>snap.set("other connection",value)),
   ];
   const brokerUrl = `/test-stream?symbol=POM&daily=0&generation=${pom.generation}`;
@@ -111,7 +114,7 @@ it("borrows only the matching ordinary broker stream and lets the final owner re
     stream.send("status",{state:"connected"});
     stream.send("bar",{daily:false,bar:bar(time,7)});
     expect(snap.get("POM")).toMatchObject({status:"live",bars:[{high:7}]});
-    for (const key of ["VIVS","daily","other connection"]) expect(snap.get(key)).toMatchObject({status:"history",bars:[{high:5}]});
+    for (const key of ["VIVS","other connection"]) expect(snap.get(key)).toMatchObject({status:"history",bars:[{high:5}]});
     primary.close();
     expect(snap.get("POM")?.status).toBe("live");
     secondOwner.close();

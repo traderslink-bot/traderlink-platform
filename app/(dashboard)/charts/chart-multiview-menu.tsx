@@ -126,7 +126,11 @@ export function ChartMultiviewMenu({ layout, onChange, disabled = false, iconOnl
       title={workspaceMultiviewActive ? "Multiview active" : menuLabel} aria-haspopup="dialog"
       aria-pressed={workspaceFullGrid ? workspaceMultiviewActive : undefined}
       onClick={() => openEditor()} sx={workspaceMultiviewActive
-        ? { width: 36, height: 36, flexShrink: 0, color: "primary.main", bgcolor: "action.selected", border: 1, borderColor: "primary.main" }
+        ? { width: 36, height: 36, flexShrink: 0, color: "primary.main", bgcolor: "action.selected", border: 1, borderColor: "primary.main",
+          "@media(max-width:899.95px)": {
+            width: 30, height: 30, border: 0, borderRadius: 0.75,
+            "& .MuiSvgIcon-root": { fontSize: 17 },
+          } }
         : { width: 44, height: 44 }}>{chartTabs ? <GridViewOutlined fontSize="small" /> : <Badge badgeContent={chartCount(layout)} color="primary"><GridViewOutlined fontSize="small" /></Badge>}</IconButton> : <Button size="small" disabled={disabled} aria-haspopup="dialog" onClick={() => openEditor()} sx={{ minHeight: { xs: 44, md: 30 }, px: 0.75, textTransform: "none", fontSize: 12 }}>{menuLabel}</Button>}
     <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth aria-labelledby={titleId}>
       <DialogTitle id={`${titleId}-heading`} sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", py: 1 }}><span id={titleId}>{menuLabel}</span> <IconButton aria-label={`Close ${menuLabel.toLowerCase()} settings`} onClick={() => setOpen(false)}><CloseRounded /></IconButton></DialogTitle>

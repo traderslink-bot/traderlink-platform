@@ -57,3 +57,38 @@ Owner shortened Top Gainers Turnover to T/O in table headers, expanded details a
 Owner restored $ × Vol after Float in Top Gainers, retaining T/O. Applied across its table/full/two-row/card representations only. Updated assertions; 23 focused tests and lint pass. Private preview updated, no deployment.
 
 Owner began the next desktop slice: widen the Top Gainers chart drawer and add stock context plus an on-demand Generate Levels trial. See [ticker workspace progress](scanner-ticker-workspace-progress.md). Earlier card alternatives remain retained.
+
+## Market Events settings — November 30, 2026
+
+The Scanner and Workspace share a Market Events settings drawer. It saves the news source, filing type, market cap ranges, and halt visibility per account in the browser. Halt rows are restricted to Nasdaq or NYSE symbols up to four characters. The Alpaca schedule lookup can now match a single exchange record up to two seconds away when an exact match is unavailable. The Halt task is tracing upstream schedule availability separately.
+
+Focused verification passed 31 tests, including the read-only news subprocess and synthetic halt lifecycle. The Workspace fixture isolated the unrelated, separately maintained Watchlist button. Production and standalone browser verification are pending.
+
+Market Events also has a multi-select for the halt codes supported by the configured feed and a new-tab link to Nasdaq's definitions. The selected codes are saved with the same browser preferences. Focused tests verified filtering, persistence, the link, and a scheduled Trade time shown before the halt row expires. Live Trade time delivery remains unverified.
+
+## Mini chart layout and zoom — November 30, 2026
+
+Expanded Table and Two rows charts place the timeframe control inside the plot. Chart view keeps it in the result header directly after the PR icon. Mini charts use the Workspace Multiview candle spacing and remeasure the price rail when the candle range changes. Six focused tests passed. At a 390 px browser viewport, synthetic 112 px and 176 px charts held 9 px and 10 px candle spacing, and their price rails shrank from 56 px to 36 px when the labels shortened.
+
+
+Top Gainers Table and Two rows views now share HOD, FROM HOD, LOD and FROM LOD columns immediately after RVOL in Scanner and Workspace. The Two rows expansion uses the same in-chart timeframe control as Table. The focused column, view and expansion suites passed 33 tests.
+
+## Mobile Workspace layout and HOD Fall Time — November 30, 2026
+
+The mobile Multiview button uses a smaller rounded square. The mobile layout checkmark now saves an unnamed Default edit as the next available numbered layout. The layout sheet supports renaming and asks for confirmation before replacing a saved layout. Mobile scanner tables share the HOD Drops action-group geometry and ticker padding.
+
+HOD Drops shows the Rapid Drop duration when there is an event, or the time between an observed reference high and the lowest later observed price. A missing endpoint stays unavailable. Rapid Drops remain above the main HOD Drops list while the signal is active.
+
+Desktop Workspace now asks for confirmation before replacing a saved layout, including when saving the layout under its current name.
+
+Desktop and mobile Workspace now save unnamed edits under the next available numbered layout name. Desktop settings show the proposed name and let the user enter their own.
+
+Mobile Workspace sizes cards from the stable viewport rather than the changing browser toolbar or results container. Results scroll inside the card. A phone-width Chromium fixture verified that adding and removing rows in Tabs and Stacked views preserves card heights and the following card's position. The targeted viewport, layout, and Market Events suites passed 19 tests.
+
+Mini charts offer 1m, 5m, and 15m. Initial history requests use the measured chart width plus a ten-candle buffer, capped at sixty. The server limits the requested history interval as well as the displayed series. Known overnight closures, weekends, holidays, and the 2026 early closes do not consume the history budget. Focused server, browser component, broker stream, and proxy suites passed 22 tests.
+
+Workspace Recent News now offers News Scanner and All News. All News follows the Market Events filters until the user applies independent drawer filters. The drawer labels which filters are in use. The rolling 48-hour news view counts only market days and allows every matching page to load. News Scanner includes eligible SEC filings and uses the new label in dashboard navigation, news pages, settings, and Help. Forty-one focused tests passed, including Friday results reached from Monday and holiday/weekend exclusions.
+
+Recent News automatically requests the next page when the reader approaches the end of the list. The full-news link stays at the top and repeats after the last eligible headline. Paging keeps the existing market-day window and offers a retry on request failure. Twenty-four focused tests passed.
+
+Railway now shares an Alpaca gateway stream across main charts and mini charts that use the same ticker and feed. Browser authorization, older candle requests, and outbound queues remain independent. A synthetic 20-viewer test opened two upstream streams for two tickers and verified state replay, slow-viewer isolation, and cleanup after the last viewer disconnected. The Railway app and VPS gateway changes must be released together.

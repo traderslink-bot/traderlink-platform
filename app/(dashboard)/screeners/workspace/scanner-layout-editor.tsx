@@ -1,6 +1,7 @@
 "use client";
 
 import { Box, Button, Checkbox, ClickAwayListener, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, ListSubheader, Menu, MenuItem, IconButton, Paper, Popper, Stack, TextField, Tooltip, Typography } from "@mui/material";
+import { workspaceLayoutSaveName } from "./workspace-layout-name";
 import DashboardCustomizeOutlined from "@mui/icons-material/DashboardCustomizeOutlined";
 import AddRounded from "@mui/icons-material/AddRounded";
 import CloseRounded from "@mui/icons-material/CloseRounded";
@@ -180,23 +181,15 @@ export function ScannerLayoutToolbar({addCard,editing,name,active,sourceName=act
   addCard:AddWorkspaceCardOptions;mobile?:boolean;editing:boolean;name:string;active:string;sourceName?:string;setName:(name:string)=>void;saved:NamedLayout[];
   visible:Widget[];onToggle:(widget:Widget)=>void;message:string;
   onPreset:(tile:Tile)=>void;onUndo:()=>void;canUndo:boolean;
-  onEdit:()=>void;onSelect:(name:string)=>void;onSave:()=>boolean|void;onCancel:()=>void;onReset:()=>void;
+  onEdit:()=>void;onSelect:(name:string)=>void;onSave:(name:string)=>boolean|void;onCancel:()=>void;onReset:()=>void;
 }) {
   const [anchor,setAnchor]=useState<HTMLButtonElement|null>(null);
-  const [naming,setNaming]=useState(false);
   const close=()=>setAnchor(null);
-  const cancelNaming=()=>{setNaming(false);setName("");};
   const [replaceName,setReplaceName]=useState<string|null>(null);
+  const saveName=workspaceLayoutSaveName(name,saved);
   const save=()=>{
-    const trimmed=name.trim();
-    if(!trimmed){
-      close();
-      setNaming(true);
-      return;
-    }
-    setNaming(false);
-    if(trimmed!==sourceName&&saved.some(item=>item.name===trimmed)){setReplaceName(trimmed);return;}
-    if(onSave()!==false)close();
+    if(saved.some(item=>item.name===saveName)){setReplaceName(saveName);return;}
+    if(onSave(saveName)!==false)close();
   };
   const actions=<Stack direction="row" spacing={0.5} sx={{alignItems:"center"}}>
       <Button data-layout-editor-action size="small" variant="outlined" color="inherit" onClick={()=>{onCancel();close();}}
@@ -245,8 +238,8 @@ export function ScannerLayoutToolbar({addCard,editing,name,active,sourceName=act
               <option value="" disabled>Choose a starting layout</option>
               {presets.map(item=><option key={item.name} value={item.name}>{item.name}</option>)}
             </TextField>
-            {sourceName && <TextField label="Layout name" size="small" value={name} onChange={event=>setName(event.target.value)}
-              slotProps={{htmlInput:{maxLength:40}}}/>}
+            <TextField label="Layout name" size="small" value={name} onChange={event=>setName(event.target.value)}
+              placeholder={saveName} helperText={!name.trim()?`Saves as ${saveName}`:undefined} slotProps={{htmlInput:{maxLength:40}}}/>
             <AddWorkspaceCardButton {...addCard}/>
             <Stack role="group" aria-label="Visible cards">
               <Typography variant="caption" sx={{fontWeight:700}}>Visible cards</Typography>
@@ -260,22 +253,9 @@ export function ScannerLayoutToolbar({addCard,editing,name,active,sourceName=act
         </Paper>
       </ClickAwayListener>
     </Popper>
-    <Dialog open={naming} onClose={cancelNaming} aria-labelledby="name-desktop-layout-title">
-      <Box component="form" onSubmit={event=>{event.preventDefault();if(name.trim())save();}}>
-        <DialogTitle id="name-desktop-layout-title">Name this layout</DialogTitle>
-        <DialogContent>
-          <TextField label="Layout name" size="small" value={name} autoFocus fullWidth
-            onChange={event=>setName(event.target.value)} slotProps={{htmlInput:{maxLength:40}}} sx={{mt:1}}/>
-        </DialogContent>
-        <DialogActions>
-          <Button type="button" variant="outlined" color="inherit" onClick={cancelNaming}>Cancel</Button>
-          <Button type="submit" variant="contained" disabled={!name.trim()}>Save</Button>
-        </DialogActions>
-      </Box>
-    </Dialog>
     <Dialog open={replaceName!==null} onClose={()=>setReplaceName(null)} aria-labelledby="replace-desktop-layout-title">
       <DialogTitle id="replace-desktop-layout-title">Replace saved layout?</DialogTitle><DialogContent>Replace “{replaceName}” with this arrangement?</DialogContent>
-      <DialogActions><Button data-layout-editor-action variant="outlined" color="inherit" onClick={()=>setReplaceName(null)}>Cancel</Button><Button data-layout-editor-action variant="outlined" color="error" onClick={()=>{setReplaceName(null);if(onSave()!==false)close();}}>Replace</Button></DialogActions>
+      <DialogActions><Button data-layout-editor-action variant="outlined" color="inherit" onClick={()=>setReplaceName(null)}>Cancel</Button><Button data-layout-editor-action variant="outlined" color="error" onClick={()=>{setReplaceName(null);if(replaceName!==null&&onSave(replaceName)!==false)close();}}>Replace</Button></DialogActions>
     </Dialog>
   </>;
 }

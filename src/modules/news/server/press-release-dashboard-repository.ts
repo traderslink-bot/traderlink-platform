@@ -152,12 +152,16 @@ export class PressReleaseDashboardRepository {
   headlineQueryPlan(input: Readonly<{
     channel: PressReleaseChannel; limit?: number; scope: WorkspaceAccessScope; includePublishedAt: boolean;
     since?: string; before?: { publishedAt: string; id: string };
+    windows?: readonly { from: string; to: string }[];
+    newsType?: "press" | "sec"; cap?: { min: number; max: number; under: boolean };
   }>): Readonly<{ sql: string; parameters: readonly (string | number)[] }> {
     assertActiveUser(this.database, input.scope);
     assertMembershipFeature(this.database, input.scope.userId, "news.access");
     const tags = routeTags(input.channel);
     const limit = Math.max(1, Math.min(250, input.limit ?? 100));
     const delaySeconds = readMembershipNewsDelaySeconds(this.database, input.scope.userId, "news.visibility_delay_seconds");
+    const capValue = "CASE WHEN json_valid(article.metadata_json) THEN traderlink_news_cap(json_extract(article.metadata_json, '$.marketCap'), json_extract(article.metadata_json, '$.marketCapValue')) END";
+    const typePredicate = "substr(lower(coalesce(article.event_type, '')), 1, 4) = 'sec_'";
     return Object.freeze({
       sql: `SELECT
   article.id, article.ticker, article.headline,
@@ -171,11 +175,18 @@ WHERE ${newsCategoryPredicate(this.database, tags)}
   AND julianday(article.created_at) <= julianday('now') - ? / 86400.0
   AND julianday(article.published_at) <= julianday('now') - ? / 86400.0
 ${input.since ? "AND julianday(article.published_at) >= julianday(?)" : ""}
+  ${input.windows?.length ? `AND (${input.windows.map(() =>
+    "(julianday(article.published_at) >= julianday(?) AND julianday(article.published_at) < julianday(?))").join(" OR ")})` : ""}
   ${input.before ? "AND (article.published_at < ? OR (article.published_at = ? AND article.id > ?))" : ""}
+  ${input.newsType ? `AND (${typePredicate}) = ?` : ""}
+  ${input.cap ? `AND ${capValue} >= ? AND ${capValue} ${input.cap.under ? "<" : "<="} ?` : ""}
 ORDER BY article.published_at DESC, article.id
 LIMIT ?`,
       parameters: Object.freeze([input.scope.userId, ...tags, delaySeconds, delaySeconds, ...(input.since ? [input.since] : []),
-        ...(input.before ? [input.before.publishedAt, input.before.publishedAt, input.before.id] : []), limit]),
+        ...(input.windows?.flatMap(window => [window.from, window.to]) ?? []),
+        ...(input.before ? [input.before.publishedAt, input.before.publishedAt, input.before.id] : []),
+        ...(input.newsType ? [input.newsType === "sec" ? 1 : 0] : []),
+        ...(input.cap ? [input.cap.min, input.cap.max] : []), limit]),
     });
   }
 

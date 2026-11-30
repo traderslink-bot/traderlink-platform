@@ -76,13 +76,19 @@ it.each([PremarketPullbacksCard, WorkspacePullbacksCard])("keeps the flagged HOD
   const container=document.createElement("div");
   document.body.append(container);
   root=createRoot(container);
-  const props={results,notice:null,now:Date.parse(at),onOpenChart:vi.fn()};
+  const rapid=[{symbol:"NCT",exchange:"NASDAQ" as const,company:"NCT",price:0.8505,
+    changePercent:-10,comparisonPrice:0.95,volume:10000,float:null,spreadPercent:null,receivedAtUtc:at,
+    news:[],drop:results.rows[0].rapidDrop}];
+  const props={results,rapid,notice:null,now:Date.parse(at),onOpenChart:vi.fn()};
   await act(async()=>root!.render(Card === WorkspacePullbacksCard
     ? createElement(WorkspacePullbacksCard, props)
     : createElement(PremarketPullbacksCard, props)));
   const table=container.querySelector('table[aria-label="HOD Drops stocks"]')!;
   const row=table.querySelector("tbody tr")!;
   const headers=[...table.querySelectorAll("thead th")].map(cell=>cell.textContent);
+  const recent=container.querySelector('[aria-label="Recent Rapid Drops"]')!;
+  expect(recent.textContent).toContain("in 30s");
+  expect(recent.compareDocumentPosition(table)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(row.querySelector('[data-scanner-sticky-ticker] [aria-label="Recent rapid drop"]')).not.toBeNull();
   expect(row.children[headers.indexOf("Drop")].textContent).toBe("23%");
   expect(row.children[headers.indexOf("High")].textContent).toBe("$1.1101REG");

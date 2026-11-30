@@ -1,3 +1,4 @@
+import { parseMarketEventsCap } from "@/src/modules/scanner/live/market-events-settings";
 import { hasPressReleaseDashboardAccess } from "@/src/modules/news/server/press-release-dashboard-access";
 import { PressReleaseDashboardRepository } from "@/src/modules/news/server/press-release-dashboard-repository";
 import { requireTraderLinkPlatformRequestIdentity } from "@/src/modules/platform/server/authentication/require-platform-request-scope";
@@ -7,7 +8,7 @@ import type Database from "better-sqlite3";
 import { readScannerHeadlinesInChild } from "@/src/modules/news/server/press-release-unread-child";
 import { resolvePlatformDatabaseConfig } from "@/src/modules/platform/server/database/platform-database-config";
 import type { PressReleaseChannel } from "@/src/modules/news/contracts/press-release-dashboard-contracts";
-import { recentScannerTradingDates, scannerNewsEasternDate } from "@/src/modules/news/contracts/scanner-news-trading-dates";
+import { recentMarketNewsWindows, recentScannerTradingDates, scannerNewsEasternDate } from "@/src/modules/news/contracts/scanner-news-trading-dates";
 import { eligibleCompactMarketEvents } from "@/src/modules/news/server/market-events-cap";
 import { scannerSettingsStore } from "@/src/modules/scanner/live/server/runtime";
 import { DEFAULT_MARKET_EVENTS_PR_MAXIMUM_MARKET_CAP, marketEventsPressReleaseMaximumMarketCap } from "@/src/modules/scanner/live/settings";
@@ -107,10 +108,21 @@ export async function GET(request: Request): Promise<Response> {
     }
     const view = parameters.get("view");
     const requestedChannel = parameters.get("channel") ?? "news_filtered";
-    if (!workspaceChannels.has(requestedChannel as PressReleaseChannel)) {
+    if (!workspaceChannels.has(requestedChannel as PressReleaseChannel) &&
+      !(requestedChannel === "all" && (view === "recent" || view === "expanded-summary"))) {
       return timing.measure("serialization", () => Response.json({ status: "unavailable" }, { headers, status: 400 }));
     }
     const channel=requestedChannel as PressReleaseChannel;
+    const newsType = parameters.get("newsType");
+    const customCap = parameters.has("minCap") || parameters.has("maxCap");
+    const minimum = parseMarketEventsCap(parameters.get("minCap") ?? "0");
+    const maximum = parseMarketEventsCap(parameters.get("maxCap") ?? "500");
+    if ((newsType !== null && newsType !== "press" && newsType !== "sec") ||
+      (customCap && (minimum === null || maximum === null || minimum > maximum))) {
+      return Response.json({ status: "unavailable" }, { headers, status: 400 });
+    }
+    const cap = customCap && minimum !== null && maximum !== null
+      ? { min: minimum, max: maximum, under: parameters.get("under") === "1" } : undefined;
     const recent = view === "recent";
     const cursorTime = parameters.get("before");
     const cursorId = parameters.get("beforeId");
@@ -118,16 +130,17 @@ export async function GET(request: Request): Promise<Response> {
       (cursorTime !== null && (cursorTime.length > 40 || !Number.isFinite(Date.parse(cursorTime)) || !cursorId || cursorId.length > 128)))) {
       return Response.json({ status: "unavailable" }, { headers, status: 400 });
     }
-    const since = recent ? new Date(Date.now() - 48 * 60 * 60_000).toISOString() : undefined;
+    const windows = recent ? recentMarketNewsWindows(new Date()) : undefined;
+    const since = windows?.at(-1)?.from;
     const expanded = recent || view === "expanded" || view === "expanded-summary";
     const summary = recent || view === "summary" || view === "expanded-summary";
     timing.mode(summary ? expanded ? "expanded_summary" : "summary" : expanded ? "expanded" : "full");
     if (summary) {
       timing.execution("readonly_child");
       const limit = recent ? 60 : expanded ? 150 : 6;
-      const input = { channel, limit, since,
+      const input = { channel, limit, since, windows,
         before: recent && cursorTime && cursorId ? { publishedAt: cursorTime, id: cursorId } : undefined,
-        scope: identity.scope, includePublishedAt: expanded };
+        scope: identity.scope, includePublishedAt: expanded, newsType: newsType ?? undefined, cap } as const;
       const plan = timing.database(database => timing.measure("repository_access", () =>
         new PressReleaseDashboardRepository(database).headlineQueryPlan(input)));
       if (request.signal.aborted) throw new Error("scanner_temporarily_unavailable");
@@ -161,7 +174,9 @@ export async function GET(request: Request): Promise<Response> {
       const previousTradingDate=recentScannerTradingDates(easternDate).dates.find(date=>date<easternDate)??null;
       let marketEventsPrMaximumMarketCap=DEFAULT_MARKET_EVENTS_PR_MAXIMUM_MARKET_CAP;
       try{marketEventsPrMaximumMarketCap=marketEventsPressReleaseMaximumMarketCap(await scannerSettingsStore().configuration());}catch{/* Keep news available with the approved default. */}
-      const compactArticleIds = eligibleCompactMarketEvents(responseArticles, marketEventsPrMaximumMarketCap);
+      const compactArticleIds = channel === "all" || cap
+        ? responseArticles.map(article => article.id)
+        : eligibleCompactMarketEvents(responseArticles, marketEventsPrMaximumMarketCap);
       return timing.measure("serialization", () => Response.json({
         articles: responseArticles, easternDate, previousTradingDate, compactArticleIds, status: "ready",
       }, { headers }));

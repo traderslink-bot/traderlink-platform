@@ -1,5 +1,6 @@
 "use client";
 
+import { scannerFallTime } from "../scanner-fall-time";
 import { presetChartMetrics } from "../scanner-preset-chart-metrics";
 import { ScanChartTimeframe } from "../scanner-result-chart-controls";
 import { ScannerPresetMiniChart } from "../scanner-preset-chart-view";
@@ -25,7 +26,7 @@ import { createContext, startTransition, useContext, useEffect, useId, useRef, u
 import { scannerScrollStyles } from "@/src/modules/scanner/live/scroll-styles";
 import type { LiveScannerRow, ScannerKind, ScannerNewsItem } from "@/src/modules/scanner/live/contracts";
 
-import { formatScannerFloatTurnover, scannerFloatTurnoverTitle, scannerVolumeLabel } from "@/src/modules/scanner/live/volume";
+import { formatScannerFloatTurnover, scannerFloatTurnoverTitle, scannerVolumeAlignment, scannerVolumeLabel } from "@/src/modules/scanner/live/volume";
 import { momentumSignalText } from "../momentum-signal-text";
 import { useSideCardChartControls } from "../scanner-chart-launch-controls";
 import { ScannerCountryFlag } from "../scanner-country-flag";
@@ -56,10 +57,10 @@ export function WorkspaceVolumeHeaders({ columns }: { columns: readonly VolumeCo
   </TableCell>);
 }
 
-export function WorkspaceVolumeCells({ row, columns }: {
-  row: VolumeRow; columns: readonly VolumeColumn[];
+export function WorkspaceVolumeCells({ row, columns, primaryPost = false }: {
+  row: VolumeRow; columns: readonly VolumeColumn[]; primaryPost?: boolean;
 }) {
-  return columns.map(column => <TableCell key={column} align={column === "dayVolume" ? "left" : "right"}>
+  return columns.map(column => <TableCell key={column} align={scannerVolumeAlignment(column,primaryPost)}>
     {workspaceVolumeValue(row, column)}
   </TableCell>);
 }
@@ -249,7 +250,7 @@ export function ScannerStockCards<Row extends ScannerCardRow>({ rows, screen, no
       const change = saved ? row.dayChange : isLiveRow(row) ? row.sessionGain : row.changePercent;
       const movement = hod ? (hod.belowHighPercent==null?null:-hod.belowHighPercent) : change;
       const turnover = formatScannerFloatTurnover(row,mainVolume);
-      const volumes = volumeColumns.map(column => [scannerVolumeLabel(column), workspaceVolumeValue(row, column)]);
+      const volumes = volumeColumns.map(column => [scannerVolumeLabel(column,screen==="gainers"&&volumeColumns[0]==="postMarketVolume"), workspaceVolumeValue(row, column)]);
       const catalyst = (saved ? savedScanRowNews(row) : row.news).find(item => Number.isFinite(Date.parse(item.createdAt)));
       const post = screen === "gainers" && live?.gainBasis === "today_regular_close";
       const stats = saved ? [
@@ -257,7 +258,7 @@ export function ScannerStockCards<Row extends ScannerCardRow>({ rows, screen, no
         ["Float",shares(row.float)],["Market cap",row.marketCap === null ? "—" : "$" + compact.format(row.marketCap)],
         ["T/O",turnover],
       ] : hod ? [
-        ...volumes,["Float",shares(row.float)],["High",price(hod.referenceHigh)],["Spread",scannerPercent(row.spreadPercent, "—")],
+        ...volumes,["Float",shares(row.float)],["High",price(hod.referenceHigh)],["Fall time",scannerFallTime(("fallTimeSeconds" in hod ? hod.fallTimeSeconds : undefined) ?? ("rapidDrop" in hod ? hod.rapidDrop?.durationSeconds : undefined))],["Spread",scannerPercent(row.spreadPercent, "—")],
       ] : [
         ...volumes,["Float",shares(row.float)],["T/O",turnover],
         live ? ["RVOL",scannerRelativeVolume(live.relativeVolume, "—")] : ["Spread",scannerPercent(row.spreadPercent, "—")],

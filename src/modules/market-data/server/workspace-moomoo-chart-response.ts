@@ -157,7 +157,7 @@ export async function workspaceMoomooChartResponse(request: Request, resource: s
       input = parseChartQuery(query);
       if (query.has("miniFrame")) {
         if (resource !== "bars") throw Error("invalid_chart_request");
-        miniWindow = miniChartWindow(query, Date.now(), true);
+        miniWindow = miniChartWindow(query);
       }
       if (resource === "bars") {
         if (paged !== "1" || recent !== null && recent !== "1" ||

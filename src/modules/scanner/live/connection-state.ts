@@ -8,6 +8,7 @@ export type ScannerConnectionState = Readonly<{
   failedAt: number | null;
   unavailable: ScannerReadModel | null;
   checkedAt: number;
+  haltFailureSince: number | null;
 }>;
 export type ScannerConnectionAction = Readonly<
   { type: "model"; model: ScannerReadModel; now: number } |
@@ -16,13 +17,13 @@ export type ScannerConnectionAction = Readonly<
 >;
 
 export function initialScannerConnection(model: ScannerReadModel | null, now: number): ScannerConnectionState {
-  return { model, continuity: { emptySince: null }, failedAt: null, unavailable: null, checkedAt: now };
+  return { model, continuity: { emptySince: null }, failedAt: null, unavailable: null, checkedAt: now, haltFailureSince: null };
 }
 
 export function scannerConnection(state: ScannerConnectionState, action: ScannerConnectionAction): ScannerConnectionState {
   if (action.type === "failure") return {
     ...state, checkedAt: action.now, failedAt: state.failedAt ?? action.now,
-    ...(action.permanent ? { model: null, unavailable: null, continuity: { emptySince: null } } : {}),
+    ...(action.permanent ? { model: null, unavailable: null, continuity: { emptySince: null }, haltFailureSince: null } : {}),
   };
   if (action.type === "expire") {
     if (state.failedAt === null || action.now - state.failedAt <= SCANNER_TRANSIENT_FAILURE_GRACE_MS) return state;
@@ -35,12 +36,23 @@ export function scannerConnection(state: ScannerConnectionState, action: Scanner
     const next = sameContext && canRetainScannerSnapshot(state.model, action.now) && action.now - failedAt <= SCANNER_TRANSIENT_FAILURE_GRACE_MS
       ? { model: state.model, continuity: { emptySince: null } }
       : { model: incoming, continuity: { emptySince: null } };
-    return { ...next, failedAt, unavailable: incoming, checkedAt: action.now };
+    return { ...next, failedAt, unavailable: incoming, checkedAt: action.now, haltFailureSince: sameContext ? state.haltFailureSince : null };
   }
   const next = state.failedAt !== null
     ? { model: incoming, continuity: { emptySince: null } }
     : applyScannerDisplayContinuity(state.model, incoming, state.continuity, action.now);
-  return { ...next, failedAt: null, unavailable: null, checkedAt: action.now };
+  const previous = state.model;
+  const sameHaltContext = previous !== null && previous.tradingDate === incoming.tradingDate &&
+    previous.provider === incoming.provider && previous.sourceContext === incoming.sourceContext;
+  const haltFailureSince = incoming.activeHaltSourceUnavailable
+    ? (sameHaltContext ? state.haltFailureSince : null) ?? action.now : null;
+  const activeHalts = haltFailureSince !== null && sameHaltContext && incoming.status !== "closed"
+    ? previous.activeHalts ?? incoming.activeHalts : incoming.activeHalts;
+  const haltSourceUnavailable = haltFailureSince === null
+    ? incoming.activeHaltSourceUnavailable : action.now - haltFailureSince >= 30_000;
+  const model = activeHalts === next.model.activeHalts && haltSourceUnavailable === next.model.activeHaltSourceUnavailable
+    ? next.model : { ...next.model, activeHalts, activeHaltSourceUnavailable: haltSourceUnavailable };
+  return { ...next, model, failedAt: null, unavailable: null, checkedAt: action.now, haltFailureSince };
 }
 
 /** Validate the envelope needed by the renderer, without filtering financial facts. */

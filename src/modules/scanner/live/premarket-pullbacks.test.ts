@@ -12,6 +12,14 @@ function quote(price=7,seconds=0,extra:Partial<NormalizedSnapshot>={}):Normalize
 function run(book:PremarketPullbackBook,seconds=0,snapshots=[quote()],session:ScannerSession="regular",options=controls){return book.evaluate({universe,session,now:now+seconds*1000,snapshots,floats:new Map(),activity:()=>activity,controls:options});}
 describe("Premarket High Pullbacks",()=>{
   it("distinguishes percent below from gain required back to the high",()=>{const row=run(new PremarketPullbackBook()).rows[0];expect(row.changePercent).toBeCloseTo(40);expect(row.belowHighPercent).toBeCloseTo(30);expect(row.backToHighPercent).toBeCloseTo(42.8571429);expect(row.oneMinuteVolume).toBe(100);});
+  it("times ordinary falls only when the reference high and the later low were both observed",()=>{
+    expect(run(new PremarketPullbackBook()).rows[0].fallTimeSeconds).toBeUndefined();
+    const book=new PremarketPullbackBook();
+    run(book,0,[quote(12,0)]);
+    expect(run(book,30,[quote(8,30)]).rows[0].fallTimeSeconds).toBe(30);
+    expect(run(book,50,[quote(9,50)]).rows[0].fallTimeSeconds).toBe(30);
+    expect(run(book,65,[quote(7,65)]).rows[0].fallTimeSeconds).toBe(65);
+  });
   it("uses today's regular close for after-hours change",()=>{const row=run(new PremarketPullbackBook(),0,[quote(7,0,{session:"after_hours",regularClosePrice:8})],"after_hours").rows[0];expect(row.changePercent).toBeCloseTo(-12.5);});
   it("uses retained provider PM high after startup, never day high",()=>{const row=run(new PremarketPullbackBook(),0,[quote(2.48,0,{premarketHigh:3.1,premarketVolume:13270,dayHigh:3.35})]).rows[0];expect(row.premarketHigh).toBe(3.1);expect(row.premarketVolume).toBe(13270);expect(row.backToHighPercent).toBeCloseTo(25);});
   it("uses an observed regular high when the PM reference is unavailable",()=>{for(const premarketHigh of [null,0,undefined]){const result=run(new PremarketPullbackBook(),0,[quote(7,0,{premarketHigh})]);expect(result.missingReferenceCount).toBe(0);expect(result.rows).toHaveLength(0);}});

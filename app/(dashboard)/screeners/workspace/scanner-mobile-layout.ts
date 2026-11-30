@@ -51,8 +51,13 @@ export function mergeMobileLayoutSave(base:MobileLayouts,next:MobileLayouts,late
  const stable=(v:unknown):unknown=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b)).map(([k,value])=>[k,stable(value)])):v;
  const equal=(a:MobileNamedLayout|undefined,b:MobileNamedLayout|undefined)=>!a||!b?a===b:a.name===b.name&&JSON.stringify(stable(readMobileLayout(a.layout,orientation)))===JSON.stringify(stable(readMobileLayout(b.layout,orientation)));
  const changes=next[orientation].layouts.filter(entry=>!equal(entry,base[orientation].layouts.find(old=>old.name===entry.name)));
- for(const entry of changes){const previous=base[orientation].layouts.find(old=>old.name===entry.name),current=latest[orientation].layouts.find(old=>old.name===entry.name);if(current&&!equal(current,previous)&&!equal(current,entry))throw Error('layout_conflict');}
- const changedNames=new Set(changes.map(entry=>entry.name));
+ for(const entry of changes){const previous=base[orientation].layouts.find(old=>old.name===entry.name),current=latest[orientation].layouts.find(old=>old.name===entry.name);if(!equal(current,previous)&&!equal(current,entry))throw Error('layout_conflict');}
+ const removed=base[orientation].layouts.filter(entry=>entry.name!==''&&!next[orientation].layouts.some(item=>item.name===entry.name));
+ for(const entry of removed){
+  const current=latest[orientation].layouts.find(item=>item.name===entry.name);
+  if(!equal(current,entry))throw Error('layout_conflict');
+ }
+ const changedNames=new Set([...changes,...removed].map(entry=>entry.name));
  const layouts=[...latest[orientation].layouts.filter(entry=>!changedNames.has(entry.name)),...changes];
  return {...latest,[orientation]:{active:next[orientation].active,layouts}};
 }

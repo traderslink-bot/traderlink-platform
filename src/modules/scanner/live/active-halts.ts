@@ -28,11 +28,12 @@ export function selectActiveScannerHalts(rows:readonly HaltCandidate[],now=new D
     if(typeof halt.halted==="boolean"){
       if(halt.halted!==true||seen.has(halt.ticker))return [];
       seen.add(halt.ticker);
-      return [{...halt,chartExchange:universeExchanges?.get(halt.ticker)??halt.chartExchange??(halt.market==="NASDAQ"||halt.market==="NYSE"?halt.market:null)}];
+      return [{...halt,chartExchange:universeExchanges?.get(halt.ticker)??(halt.chartExchange !== undefined ? halt.chartExchange :(halt.market==="NASDAQ"||halt.market==="NYSE"?halt.market:null))}];
     }
     if(/^(?:BATS|CBOE(?:\s+BZX)?)$/iu.test(halt.market.trim())||halt.reasonCode.trim().toUpperCase()==="M")return [];
     const haltedAt=clockSeconds(halt.haltTimeEt),movement=movementByTicker.get(halt.ticker);
-    const chartExchange=universeExchanges?.get(halt.ticker)??null;
+    const market=halt.market.trim().toUpperCase();
+    const chartExchange=universeExchanges?.get(halt.ticker)??(market==="NASDAQ"||market==="NYSE"?market:null);
     const resumedByMarket=haltedAt!==null&&movement!==undefined&&easternClockSeconds(new Date(movement.previousObservedAt))>=haltedAt&&easternClockSeconds(new Date(movement.observedAt))>=haltedAt;
     const tradeResume=clockSeconds(halt.tradeTimeEt),resumedByOfficialTime=tradeResume!==null&&nowSeconds>=tradeResume;
     const oneHourFallbackReached=haltedAt!==null&&nowSeconds>=haltedAt&&nowSeconds-haltedAt>=60*60;

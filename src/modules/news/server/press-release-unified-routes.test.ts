@@ -23,10 +23,10 @@ it('restores scanner entry through normal authentication without redirecting to 
  await expect(Page({params:Promise.resolve({channel:['news-filtered']}),searchParams:Promise.resolve({})})).rejects.toThrow('Authenticated scanner entry');
  expect(mocks.redirect).not.toHaveBeenCalled();expect(mocks.identity).toHaveBeenCalledOnce();
 });
-it('keeps unified Press Releases in Market News and restores only PR Scanner in Trading Tools',async()=>{
+it('keeps unified Press Releases in Market News and restores only News Scanner in Trading Tools',async()=>{
  const {DASHBOARD_MAIN_NAVIGATION_GROUPS}=await import('@/app/dashboard-navigation');
  const tools=DASHBOARD_MAIN_NAVIGATION_GROUPS.find(group=>group.id==='stockTools')!;
  const news=DASHBOARD_MAIN_NAVIGATION_GROUPS.find(group=>group.id==='pressReleases')!;
- expect(tools.items.find(item=>'href' in item&&item.href==='/press-releases/news-filtered')?.label).toBe('PR Scanner');
+ expect(tools.items.find(item=>'href' in item&&item.href==='/press-releases/news-filtered')?.label).toBe('News Scanner');
  expect(news.items.flatMap(item=>'href' in item&&item.href.startsWith('/press-releases')?[item.href]:[])).toEqual(['/press-releases']);
 });

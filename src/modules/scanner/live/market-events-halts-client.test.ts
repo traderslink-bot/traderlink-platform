@@ -6,6 +6,7 @@ import type { ScannerChartTarget } from "@/app/(dashboard)/screeners/scanner-cha
 import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { DEFAULT_MARKET_EVENTS_SETTINGS } from "./market-events-settings";
 
 vi.mock("@/app/dashboard-template", () => ({
   DashboardPanel: ({ children }: { children: ReactNode }) => createElement("section", null, children),
@@ -29,26 +30,27 @@ it("clears timed alerts from the workspace card without waiting for another scan
       root.render(createElement(ScreenerPressReleaseBoard, {
         data: {
           articles: [], headlineStatus: "ready", compactArticles: [], dates: null, exchangeByTicker: {}, floatByTicker: {}, halts: null,
-          setArticles: vi.fn(), setDates: vi.fn(),
+          setArticles: vi.fn(), setDates: vi.fn(), haltCodeOptions: [], settings: { value: DEFAULT_MARKET_EVENTS_SETTINGS, change: vi.fn(), customized: false, reset: vi.fn() },
         },
         haltWindow: { date: "2026-11-16", checkedAt, closed: false },
         managedActiveHalts: [
-          { id: "ccel", ticker: "CCEL", source: "alpaca", halted: true, market: "AMEX",
+          { id: "ccel", ticker: "CCEL", source: "alpaca", halted: true, market: "NASDAQ",
             haltTimeEt: "15:53:54.946", reason: "Volatility pause", reasonCode: "M",
             quoteTimeEt: "16:00:00", tradeTimeEt: "16:00:00", tradeTimeScheduled: true },
-          { id: "airi", ticker: "AIRI", source: "alpaca", halted: true, market: "AMEX",
+          { id: "airi", ticker: "AIRI", source: "alpaca", halted: true, market: "NASDAQ",
             haltTimeEt: "15:21:40.106", reason: "News pending", reasonCode: "P",
             quoteTimeEt: null, tradeTimeEt: null },
         ],
       }));
     });
     expect(currentHalts()?.textContent).toMatch(/CCEL.*AIRI/u);
+    expect(currentHalts()?.textContent).toContain("Trade sched. 16:00 ET");
     await act(async () => { vi.advanceTimersByTime(2_000); });
     expect(currentHalts()?.textContent).not.toContain("CCEL");
     expect(currentHalts()?.textContent).toContain("AIRI");
     await act(async () => { vi.advanceTimersByTime(at("16:21:40.106") - at("16:00:00")); });
     expect(currentHalts()).toBeNull();
-    expect(container.querySelector('[aria-label="Latest PR Scanner releases"]')?.textContent).toContain("More news");
+    expect(container.querySelector('[aria-label="Latest News Scanner releases"]')?.textContent).toContain("More news");
   } finally {
     await act(async () => { root.unmount(); });
     Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", originalActEnvironment);
@@ -69,6 +71,7 @@ async function withMarketEvents(
   replies: Array<() => Response | Promise<Response>>,
   check: (container: HTMLElement) => Promise<void>,
   actions?: { select: (symbol: string) => void; openDetails: (symbol: string) => void; openChart: (row: ScannerChartTarget) => void },
+  recent?: (url: string) => Response,
 ) {
   vi.useFakeTimers();
   const checkedAt = Date.parse("2026-11-16T17:00:00Z");
@@ -93,6 +96,7 @@ async function withMarketEvents(
       } });
     }
     if (url.includes("view=recent")) {
+      if(recent)return recent(url);
       const { articles } = await withHeadline("Drawer headline").json();
       return Response.json({ articles, next: null, since: "2026-11-14T17:00:00Z" });
     }
@@ -105,7 +109,7 @@ async function withMarketEvents(
       onOpenChart: actions?.openChart,
       haltWindow: { date: "2026-11-16", checkedAt, closed: false },
       managedActiveHalts: [{
-        id: "halt", ticker: "HALT", source: "alpaca", halted: true, market: "AMEX",
+        id: "halt", ticker: "HALT", source: "alpaca", halted: true, market: "NASDAQ",
         haltTimeEt: "11:58:00", reason: "News pending", reasonCode: "P", quoteTimeEt: null, tradeTimeEt: null,
       }],
     });
@@ -154,6 +158,23 @@ it("gives news and halt rows separate green chart, Workspace chart, and company 
     const back = [...drawer.querySelectorAll("button")].find(button => button.textContent === "Back to list")!;
     await act(async () => { back.click(); });
     expect(document.querySelector('[role="dialog"][aria-label="Recent News"]')).toBe(drawer);
+    const recent = document.querySelector('[role="dialog"][aria-label="Recent News"]')!;
+    const tabs = [...recent.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    expect(tabs.map(tab=>tab.textContent)).toEqual(["News Scanner","All News"]);
+    await act(async()=>tabs[1].click());
+    expect(recent.textContent).toContain("Using Market Events filters");
+    const settings=recent.querySelector<HTMLButtonElement>('button[aria-label="Recent News settings"]')!;
+    await act(async()=>settings.click());
+    const filters=recent.querySelector('[aria-label="All News filters"]')!;
+    const type=[...filters.querySelectorAll<HTMLElement>('[role="combobox"]')].find(field=>field.textContent?.includes("SEC filings"))!;
+    await act(async()=>type.dispatchEvent(new MouseEvent("mousedown",{bubbles:true,button:0})));
+    const sec=[...document.querySelectorAll<HTMLElement>('[role="option"]')].find(option=>option.textContent==="SEC filings only")!;
+    await act(async()=>sec.click());
+    const apply=[...filters.querySelectorAll("button")].find(button=>button.textContent==="Apply")!;
+    await act(async()=>apply.click());
+    expect(recent.textContent).toContain("Using Recent News filters");
+    expect(vi.mocked(fetch).mock.calls[0][0]).not.toContain("newsType");
+    expect(vi.mocked(fetch).mock.calls.at(-1)?.[0]).toContain("channel=all&newsType=sec");
   }, actions);
 });
 
@@ -218,7 +239,7 @@ it("selects only server-eligible compact headlines in current and previous day o
 it("shows two lines of halt details, matches the HALT color, and supports keyboard scrolling", async () => {
   await withMarketEvents([() => withHeadline("Example headline")], async container => {
     const halts = container.querySelector<HTMLElement>('[aria-label="Current halts"]')!;
-    const news = container.querySelector<HTMLElement>('[aria-label="Latest PR Scanner releases"]')!;
+    const news = container.querySelector<HTMLElement>('[aria-label="Latest News Scanner releases"]')!;
     const haltTicker = halts.querySelector('[aria-label="Open HALT company details"]')!;
     const haltLabel = [...halts.querySelectorAll("span")].find(item => item.textContent === "HALT")!;
     const newsTicker = news.querySelector('[aria-label="Open TEST company details"]')!;
@@ -231,4 +252,43 @@ it("shows two lines of halt details, matches the HALT color, and supports keyboa
     expect(halts.tabIndex).toBe(0);
     expect(news.tabIndex).toBe(0);
   }, { select: vi.fn(), openDetails: vi.fn(), openChart: vi.fn() });
+});
+
+it("loads another recent-news page as the scroll marker enters view and links out at the end",async()=>{
+  const cursor = { id:"first", publishedAt:"2026-11-16T16:00:00Z" };
+  const requested:string[]=[];
+  const recent=(url:string)=>{
+    requested.push(url);
+    const second=url.includes("beforeId=");
+    return Response.json({
+      articles:[{id:second?"second":cursor.id,ticker:"TEST",headline:second?"Friday headline":"Monday headline",
+        publishedAt:second?"2026-11-13T16:00:00Z":cursor.publishedAt,marketCap:null,isRead:false}],
+      next:second?null:cursor,since:"2026-11-12T17:00:00Z",
+    });
+  };
+  let callback!:IntersectionObserverCallback;
+  let root:Element|Document|null|undefined;
+  class Observer {
+    constructor(next:IntersectionObserverCallback, options:IntersectionObserverInit) { callback=next;root=options.root; }
+    observe() {}
+    disconnect() {}
+  }
+  vi.stubGlobal("IntersectionObserver",Observer);
+  await withMarketEvents([()=>withHeadline("Card headline")],async container=>{
+    const more=[...container.querySelectorAll("button")].find(button=>button.textContent==="More news")!;
+    await act(async()=>more.click());
+    const drawer=document.querySelector('[role="dialog"][aria-label="Recent News"]')!;
+    const links=()=>[...drawer.querySelectorAll("a")].filter(link=>link.textContent==="Open full news page");
+    expect(drawer.textContent).toContain("Monday headline");
+    expect(drawer.textContent).not.toContain("Load more");
+    expect(root?.contains(drawer.querySelector('[aria-label="News Scanner articles"] button'))).toBe(true);
+    expect(links()).toHaveLength(1);
+    await act(async()=>callback([{isIntersecting:true} as IntersectionObserverEntry],{} as IntersectionObserver));
+    expect(requested).toHaveLength(2);
+    expect(requested[1]).toContain("beforeId=first");
+    expect(drawer.textContent).toContain("Friday headline");
+    expect(links()).toHaveLength(2);
+    expect(links()[1].closest('[aria-label="News Scanner articles"]')).not.toBeNull();
+    expect(links()[1].getAttribute("href")).toBe("/press-releases/news-filtered");
+  },undefined,recent);
 });

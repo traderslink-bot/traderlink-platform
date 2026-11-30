@@ -1,6 +1,7 @@
 'use client';
 import {Box,Button,Checkbox,Dialog,DialogActions,DialogContent,DialogTitle,Drawer,FormControlLabel,IconButton,MenuItem,Stack,Snackbar,TextField,Tooltip,Typography} from '@mui/material';
 import DashboardCustomizeOutlined from '@mui/icons-material/DashboardCustomizeOutlined';
+import ViewQuiltOutlined from '@mui/icons-material/ViewQuiltOutlined';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import DragIndicator from '@mui/icons-material/DragIndicator';
@@ -30,18 +31,19 @@ export function MobileWorkspaceLayoutEditor({addCard,editor,orientation}:{addCar
  const updateTarget=(x:number,y:number)=>{const hit=document.elementFromPoint(x,y)?.closest('[data-mobile-editor-card]')?.getAttribute('data-mobile-editor-card') as Widget|null;setTarget(hit&&editor.layout.order.includes(hit)?hit:null);};
  const tick=()=>{const point=drag.current,area=scrollArea.current;if(!point||!area)return;const rect=area.getBoundingClientRect();const distance=point.y<rect.top+40?-10:point.y>rect.bottom-40?10:0;if(distance){area.scrollTop+=distance;updateTarget(point.x,point.y);}dragFrame.current=requestAnimationFrame(tick);};
  const close=()=>{stopDrag();setOpen(false);requestAnimationFrame(()=>trigger.current?.focus());};
- const save=()=>{const invalid=Array.from(scrollArea.current?.querySelectorAll('input')??[]).find(input=>!input.checkValidity());if(invalid){invalid.reportValidity();invalid.focus();return;}if(editor.name.trim()!==editor.selectedName&&editor.lane.layouts.some(l=>l.name===editor.name.trim())){setReplaceName(editor.name.trim());return;}if(editor.save())close();};
+ const save=(rename=false)=>{const invalid=Array.from(scrollArea.current?.querySelectorAll('input')??[]).find(input=>!input.checkValidity());if(invalid){invalid.reportValidity();invalid.focus();return;}if(editor.replacing){setReplaceName(editor.saveName);return;}if(editor.save(undefined,rename))close();};
  const change=editor.update,layout=editor.layout;
  const actions=<Stack direction="row" spacing={0.5}>
   <Button variant="outlined" color="inherit" size="small" onClick={()=>{editor.cancel();close();}}>Cancel</Button>
-  <Button variant="contained" size="small" disabled={!editor.name.trim()} onClick={save}>Save</Button>
+  <Button variant="contained" size="small" onClick={()=>save()}>{editor.renaming?"Save as new":"Save"}</Button>
+  {editor.renaming&&<Button variant="outlined" size="small" onClick={()=>save(true)}>Rename and save</Button>}
  </Stack>;
  return <>
   <Tooltip title={editor.editing?'Layout settings':'Edit layout'}><IconButton ref={trigger} aria-label={editor.editing?'Layout settings':'Edit layout'} aria-expanded={open} disabled={!editor.ready}
-   onClick={()=>{if(!editor.editing)editor.start();setOpen(true);}}><DashboardCustomizeOutlined fontSize="small"/></IconButton></Tooltip>
+   onClick={()=>{if(!editor.editing)editor.start();setOpen(true);}}>{editor.editing?<ViewQuiltOutlined fontSize="small"/>:<DashboardCustomizeOutlined fontSize="small"/>}</IconButton></Tooltip>
   {editor.editing&&<>
    <Tooltip title="Cancel layout changes"><IconButton aria-label="Cancel" onClick={()=>{editor.cancel();close();}}><CloseRounded/></IconButton></Tooltip>
-   <Tooltip title="Save layout"><Box component="span"><IconButton aria-label="Save" disabled={!editor.name.trim()} onClick={save}><CheckRounded/></IconButton></Box></Tooltip>
+   <Tooltip title="Save layout"><Box component="span"><IconButton aria-label="Save" onClick={()=>save()}><CheckRounded/></IconButton></Box></Tooltip>
   </>}
   <Snackbar open={!open&&Boolean(editor.error)} message={editor.error} onClose={editor.clearError} action={<IconButton aria-label="Dismiss layout save message" color="inherit" onClick={editor.clearError}><CloseRounded/></IconButton>}/>
   <Drawer anchor="bottom" open={open} onClose={close} slotProps={{paper:{role:'dialog','aria-modal':true,'aria-label':`Mobile ${orientation} layout`,sx:{maxHeight:'85dvh',borderRadius:0}}}}>
@@ -54,7 +56,7 @@ export function MobileWorkspaceLayoutEditor({addCard,editor,orientation}:{addCar
      <TextField select label="Saved layout" size="small" slotProps={{inputLabel:{shrink:true},select:{displayEmpty:true}}} value={editor.selectedName} onChange={e=>editor.select(e.target.value)} sx={{width:170}}>
       {!editor.lane.layouts.some(l=>l.name==='')&&<MenuItem value="">Default</MenuItem>}{editor.lane.layouts.map(l=><MenuItem key={l.name} value={l.name}>{l.name||'Default'}</MenuItem>)}
      </TextField>
-     <TextField label="Layout name" size="small" value={editor.name} onChange={e=>editor.setName(e.target.value)} slotProps={{htmlInput:{maxLength:40}}} sx={{width:170,maxWidth:'100%'}}/>
+     <TextField label="Layout name" size="small" placeholder={editor.saveName} helperText={!editor.name.trim()?`Saves as ${editor.saveName}`:undefined} value={editor.name} onChange={e=>editor.setName(e.target.value)} slotProps={{htmlInput:{maxLength:40}}} sx={{width:170,maxWidth:'100%'}}/>
     </Stack>
     <Stack direction="row" spacing={1}>
      <TextField select label="View" size="small" value={layout.mode} onChange={e=>change({...layout,mode:e.target.value as MobileLayout['mode']})} sx={{width:130}}><MenuItem value="tabs">Tabs</MenuItem><MenuItem value="stacked" disabled={layout.order.length>MOBILE_STACKED_CARD_LIMIT}>Stacked</MenuItem></TextField>
@@ -96,7 +98,7 @@ export function MobileWorkspaceLayoutEditor({addCard,editor,orientation}:{addCar
   <Dialog open={replaceName!==null} onClose={()=>setReplaceName(null)} aria-labelledby="replace-mobile-layout-title">
    <DialogTitle id="replace-mobile-layout-title">Replace saved layout?</DialogTitle>
    <DialogContent>Replace “{replaceName}” with this arrangement?</DialogContent>
-   <DialogActions><Button variant="outlined" color="inherit" onClick={()=>setReplaceName(null)}>Cancel</Button><Button variant="outlined" color="error" onClick={()=>{setReplaceName(null);if(editor.save())close();}}>Replace</Button></DialogActions>
+   <DialogActions><Button variant="outlined" color="inherit" onClick={()=>setReplaceName(null)}>Cancel</Button><Button variant="outlined" color="error" onClick={()=>{const name=replaceName;setReplaceName(null);if(name&&editor.save(name))close();}}>Replace</Button></DialogActions>
   </Dialog>
  </>;
 }

@@ -1,11 +1,13 @@
 "use client";
 
+import { scannerFallTime } from "../scanner-fall-time";
 import { ScannerChartExpansionButton, ScannerExpandedChartRow, useExpandedScannerCharts } from "../scanner-preset-chart-view";
 import { type WorkspaceDecline, type WorkspacePullback, type WorkspacePullbackResults, workspacePrice as price } from "./broker-workspace-data";
 import { WorkspaceScannerCardHeader, workspaceScannerTableHeaderSx, WorkspaceScannerTitle } from "./workspace-scanner-title";
 
 import { ScannerPageTicker } from "./scanner-page-ticker";
-import { ScannerRowTools, scannerToolColumnSx } from "./scanner-row-tools";
+import { useSideCardChartControls } from "../scanner-chart-launch-controls";
+import { ScannerRowTools, ScannerTableRowTools, scannerMobileTickerCellSx, scannerToolColumnSx } from "./scanner-row-tools";
 
 import { ScannerCountryFlag } from "../scanner-country-flag";
 import { ScannerStockCards, ScannerViewSettings, WorkspaceVolumeHeaders, WorkspaceVolumeCells, useWorkspaceVolumeColumns, type ScannerView } from "./scanner-stock-cards";
@@ -51,11 +53,6 @@ function ChartButton<T extends DropChartTarget>({row,onOpenChart}:{row:T;onOpenC
 
 const RAPID_DROP_HELP = "By default, a stock qualifies when it falls 30% or more from a recent peak within 5 minutes. The flag clears at 75% recovery of that drop or after 5 minutes, whichever comes first.";
 
-function rapidFallTime(seconds: number) {
-  const minutes = Math.floor(seconds / 60);
-  return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
-}
-
 function RapidMarker() {
   return <Tooltip describeChild title={RAPID_DROP_HELP}>
     <BoltRoundedIcon role="img" aria-label="Recent rapid drop"
@@ -65,10 +62,11 @@ function RapidMarker() {
 
 function HighDropsTable({rows,full,twoRows,onOpenChart,haltByTicker}:{rows:readonly WorkspacePullback[];full:boolean;twoRows:boolean;onOpenChart:(row:WorkspacePullback)=>void;haltByTicker:ReadonlyMap<string,ScannerActiveHalt>}){
   const volumeColumns=useWorkspaceVolumeColumns();
+  const allowAdd=useSideCardChartControls();
   const {expanded, toggle: toggleChart}=useExpandedScannerCharts();
   return <TableContainer role="region" aria-label="HOD Drops list" tabIndex={0} sx={theme=>({...scannerScrollStyles(theme),containerType:"inline-size",maxHeight:full?"calc(100dvh - 150px)":420})}>
     <Table size="small" stickyHeader aria-label="HOD Drops stocks" sx={{...scannerStickyTickerSx,minWidth:(twoRows?336:394)+62*(volumeColumns.length-1),'& td, & th':{px:0.2,py:0.34,fontSize:"0.68rem",fontWeight:500},'& .MuiTableCell-head':workspaceScannerTableHeaderSx}}>
-      <TableHead><TableRow>{!twoRows&&<><TableCell sx={scannerToolColumnSx(false,true)} aria-label="Chart and news"/></>}<TableCell data-scanner-sticky-ticker sx={{width:"1%"}}>Ticker</TableCell><TableCell sx={{width:54}}>Price</TableCell>
+      <TableHead><TableRow>{!twoRows&&<><TableCell sx={scannerToolColumnSx(allowAdd,true)} aria-label="Chart and news"/></>}<TableCell data-scanner-sticky-ticker sx={{width:"1%"}}>Ticker</TableCell><TableCell sx={{width:54}}>Price</TableCell>
         <TableCell sx={{width:48}}>Drop</TableCell><TableCell sx={{width:"5.5rem"}}>High</TableCell><TableCell>Fall time</TableCell><WorkspaceVolumeHeaders columns={volumeColumns}/>
       {!twoRows&&<TableCell sx={{width:42}}>Country</TableCell>}
       </TableRow></TableHead>
@@ -78,10 +76,10 @@ function HighDropsTable({rows,full,twoRows,onOpenChart,haltByTicker}:{rows:reado
         return <Fragment key={row.symbol}><TableRow hover tabIndex={0} aria-expanded={open} onClick={toggle}
           onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==="Enter"||event.key===" ")){event.preventDefault();toggle();}}}
           sx={{cursor:"pointer",'&:focus-visible':{outline:"2px solid",outlineColor:"primary.main",outlineOffset:-2}}}>
-          {!twoRows&&<><TableCell sx={{px:"0.125rem !important"}}><Box sx={{display:"inline-flex",alignItems:"center",whiteSpace:"nowrap"}}><ScannerRowTools symbol={row.symbol} news={row.news} chart={<ChartButton row={row} onOpenChart={onOpenChart}/>}/><ScannerChartExpansionButton symbol={row.symbol} open={open} onToggle={toggle}/></Box></TableCell>
+          {!twoRows&&<><TableCell sx={{px:"0.125rem !important"}}><ScannerTableRowTools><ScannerRowTools symbol={row.symbol} news={row.news} chart={<ChartButton row={row} onOpenChart={onOpenChart}/>}/><ScannerChartExpansionButton symbol={row.symbol} open={open} onToggle={toggle}/></ScannerTableRowTools></TableCell>
           </>}
-          <TableCell data-scanner-sticky-ticker><Stack direction="row" sx={{display:"inline-flex",alignItems:"center",gap:0.5,whiteSpace:"nowrap"}}><ScannerPageTicker symbol={row.symbol}/>{rapidDrop?<RapidMarker/>:null}<ScreenerHaltIndicator halt={haltByTicker.get(row.symbol)}/></Stack></TableCell>
-          <TableCell sx={{color:scannerGainColor(row.changePercent)}}>{price(row.price)}</TableCell><TableCell sx={{color:scannerGainColor(row.belowHighPercent==null?null:-row.belowHighPercent),fontWeight:750}}>{row.belowHighPercent==null?"—":`${wholePercent.format(row.belowHighPercent)}%`}</TableCell><TableCell sx={{whiteSpace:"nowrap", "&&":{pr:0.85}}}><Typography component="span" sx={{font:"inherit"}}>{price(row.referenceHigh)}</Typography><Typography component="span" sx={{color:"warning.main",fontSize:"0.55rem",fontWeight:800,ml:0.4}}>{source}</Typography></TableCell><TableCell>{rapidDrop ? rapidFallTime(rapidDrop.durationSeconds) : "—"}</TableCell><WorkspaceVolumeCells row={row} columns={volumeColumns}/>
+          <TableCell data-scanner-sticky-ticker sx={scannerMobileTickerCellSx}><Stack direction="row" sx={{display:"inline-flex",alignItems:"center",gap:0.5,whiteSpace:"nowrap"}}><ScannerPageTicker symbol={row.symbol}/>{rapidDrop?<RapidMarker/>:null}<ScreenerHaltIndicator halt={haltByTicker.get(row.symbol)}/></Stack></TableCell>
+          <TableCell sx={{color:scannerGainColor(row.changePercent)}}>{price(row.price)}</TableCell><TableCell sx={{color:scannerGainColor(row.belowHighPercent==null?null:-row.belowHighPercent),fontWeight:750}}>{row.belowHighPercent==null?"—":`${wholePercent.format(row.belowHighPercent)}%`}</TableCell><TableCell sx={{whiteSpace:"nowrap", "&&":{pr:0.85}}}><Typography component="span" sx={{font:"inherit"}}>{price(row.referenceHigh)}</Typography><Typography component="span" sx={{color:"warning.main",fontSize:"0.55rem",fontWeight:800,ml:0.4}}>{source}</Typography></TableCell><TableCell>{scannerFallTime(("fallTimeSeconds" in row ? row.fallTimeSeconds : undefined) ?? rapidDrop?.durationSeconds)}</TableCell><WorkspaceVolumeCells row={row} columns={volumeColumns}/>
         {!twoRows&&<TableCell><ScannerCountryFlag country={row.country}/></TableCell>}
           </TableRow>
           {twoRows&&<TableRow data-two-row-tools={row.symbol}>
@@ -108,7 +106,7 @@ function RecentRapidDrops({ rows, onOpenChart, haltByTicker }: {
           <ScannerCountryFlag country={row.country}/>
           <ScreenerHaltIndicator halt={haltByTicker.get(row.symbol)}/>
           <Typography variant="inherit" sx={{fontWeight:750,color:scannerGainColor(row.drop.maximumDropPercent)}}>{row.drop.maximumDropPercent==null?"—":`${wholePercent.format(row.drop.maximumDropPercent)}%`}</Typography>
-          <Typography variant="inherit" color="text.secondary">in {rapidFallTime(row.drop.durationSeconds)}</Typography>
+          <Typography variant="inherit" color="text.secondary">in {scannerFallTime(row.drop.durationSeconds)}</Typography>
         </Stack>)}
       </Box>
   </Box>;

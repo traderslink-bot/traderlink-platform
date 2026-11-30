@@ -73,6 +73,10 @@ const nyseReasonMap: readonly [RegExp, string, string][] = Object.freeze([
   [/single.stock trading pause/i, "NYSE Single Stock Pause", "Single-stock trading pause"], [/extraordinary market activity/i, "NYSE Extraordinary Market Activity", "Extraordinary market activity"],
   [/information requested/i, "NYSE Information Requested", "Information requested"], [/straddle/i, "NYSE Volatility Pause Straddle", "Volatility trading pause — straddle condition"], [/limit up.limit down|luld|volatility trading pause/i, "NYSE LULD", "Volatility trading pause"],
 ]);
+export const OFFICIAL_MARKET_EVENTS_HALT_CODES: readonly string[] = Object.freeze([
+  ...Object.keys(nasdaqReasons).filter(code => code !== "M"),
+  ...nyseReasonMap.map(([, code]) => code),
+]);
 function clean(value: string): string { return value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gu, "$1").replace(/&amp;/gu, "&").replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/\s+/gu, " ").trim(); }
 function xmlTag(item: string, name: string): string | null { const match = item.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, "iu")); return match ? clean(match[1]) || null : null; }
 function validTicker(value: string | null): value is string { return !!value && /^[A-Z0-9.-]{1,4}$/u.test(value); }

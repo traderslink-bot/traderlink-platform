@@ -67,3 +67,32 @@ it("does not invent ready data before any successful model", () => {
   state = scannerConnection(state, {type:"model",model:failed,now:now+GRACE+1});
   expect(state.model).toBe(failed); expect(notice(state)).toBe(SCANNER_UNAVAILABLE_MESSAGE);
 });
+
+it("keeps last confirmed halts during a transient source failure and accepts a healthy empty update", () => {
+  const activeHalts: NonNullable<ScannerReadModel["activeHalts"]> = [{
+    ticker: "TEST",
+  } as NonNullable<ScannerReadModel["activeHalts"]>[number]];
+  const failed = { ...good, activeHalts: [], activeHaltSourceUnavailable: true };
+  let state = scannerConnection(initialScannerConnection({ ...good, activeHalts }, now), { type: "model", model: failed, now });
+  expect(state.model?.activeHalts).toBe(activeHalts);
+  expect(state.model?.activeHaltSourceUnavailable).toBe(false);
+  state = scannerConnection(state, { type: "model", model: failed, now: now + 30_000 });
+  expect(state.model?.activeHaltSourceUnavailable).toBe(true);
+  expect(state.model?.activeHalts).toBe(activeHalts);
+  state = scannerConnection(state, { type: "model", model: { ...good, activeHalts: [] }, now: now + 31_000 });
+  expect(state.model?.activeHalts).toEqual([]);
+  expect(state.model?.activeHaltSourceUnavailable).toBeUndefined();
+  expect(state.haltFailureSince).toBeNull();
+});
+
+it("does not reuse halts or their outage timer across trading dates or provider contexts", () => {
+  const activeHalts = [{ ticker: "TEST" }] as NonNullable<ScannerReadModel["activeHalts"]>;
+  const failed = { ...good, activeHalts: [], activeHaltSourceUnavailable: true };
+  const state = scannerConnection(initialScannerConnection({ ...good, activeHalts }, now), { type: "model", model: failed, now });
+  for (const changed of [{ tradingDate: "2026-11-20" }, { sourceContext: "new-context" }]) {
+    const updated = scannerConnection(state, { type: "model", model: { ...failed, ...changed }, now: now + 35_000 });
+    expect(updated.model?.activeHalts).toEqual([]);
+    expect(updated.model?.activeHaltSourceUnavailable).toBe(false);
+    expect(updated.haltFailureSince).toBe(now + 35_000);
+  }
+});

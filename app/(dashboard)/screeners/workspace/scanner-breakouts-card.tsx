@@ -5,7 +5,8 @@ import { type WorkspaceBreakout, workspacePrice as price } from "./broker-worksp
 import { WorkspaceScannerCardHeader, workspaceScannerTableHeaderSx, WorkspaceScannerTitle } from "./workspace-scanner-title";
 
 import { ScannerPageTicker } from "./scanner-page-ticker";
-import { ScannerRowTools } from "./scanner-row-tools";
+import { useSideCardChartControls } from "../scanner-chart-launch-controls";
+import { ScannerRowTools, ScannerTableRowTools, scannerMobileTickerCellSx, scannerToolColumnSx } from "./scanner-row-tools";
 
 import Alert from "@mui/material/Alert";
 import { Fragment, useState } from "react";
@@ -33,6 +34,7 @@ export function ScannerBreakoutsCard({ rows, now, notice, haltByTicker, onOpenCh
   const {expanded, toggle}=useExpandedScannerCharts();
   const twoRows=view==="two-rows";
   const volumeColumns=useWorkspaceVolumeColumns();
+  const allowAdd=useSideCardChartControls();
   const tools=(row:WorkspaceBreakout)=><ScannerRowTools symbol={row.symbol} news={row.news} chart={<ScannerChartLaunchControls row={row} onOpenChart={onOpenChart}/>}/>;
   const halt=(symbol:string)=><ScreenerHaltIndicator halt={haltByTicker.get(symbol)}/>;
   return <DashboardPanel hideHeader>
@@ -52,14 +54,14 @@ export function ScannerBreakoutsCard({ rows, now, notice, haltByTicker, onOpenCh
           "& .MuiTableCell-head":workspaceScannerTableHeaderSx,
         }}>
           <TableHead><TableRow>
-            {!twoRows&&<TableCell/>}<TableCell data-scanner-sticky-ticker>Ticker</TableCell><TableCell>Price</TableCell>
+            {!twoRows&&<TableCell sx={scannerToolColumnSx(allowAdd,true)}/>}<TableCell data-scanner-sticky-ticker>Ticker</TableCell><TableCell>Price</TableCell>
             <TableCell>PM high</TableCell><TableCell>Status</TableCell><WorkspaceVolumeHeaders columns={volumeColumns}/><TableCell>Float</TableCell>
             {!twoRows&&<TableCell>Country</TableCell>}
           </TableRow></TableHead>
           <TableBody>{rows.map(row=><Fragment key={row.symbol}>
             <TableRow hover aria-expanded={expanded.has(row.symbol)}>
-              {!twoRows&&<TableCell>{tools(row)}<ScannerChartExpansionButton symbol={row.symbol} open={expanded.has(row.symbol)} onToggle={()=>toggle(row.symbol)}/></TableCell>}
-              <TableCell data-scanner-sticky-ticker><ScannerPageTicker symbol={row.symbol}/>{halt(row.symbol)}</TableCell>
+              {!twoRows&&<TableCell sx={{px:"0.125rem !important"}}><ScannerTableRowTools>{tools(row)}<ScannerChartExpansionButton symbol={row.symbol} open={expanded.has(row.symbol)} onToggle={()=>toggle(row.symbol)}/></ScannerTableRowTools></TableCell>}
+              <TableCell data-scanner-sticky-ticker sx={scannerMobileTickerCellSx}><ScannerPageTicker symbol={row.symbol}/>{halt(row.symbol)}</TableCell>
               <TableCell sx={{color:scannerGainColor(row.sessionGain)}}>{price(row.price)}</TableCell>
               <TableCell>{price(row.breakoutLevel)}</TableCell><TableCell>{row.breakoutLevel==null?"—":<BreakoutStatus row={row as BreakoutRow} now={now}/>}</TableCell>
               <WorkspaceVolumeCells row={row} columns={volumeColumns}/>

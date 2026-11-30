@@ -486,7 +486,6 @@ function DashboardShellContent({
   }, [deferPressReleaseUnreadCounts, offline, pathname]);
 
   const helpDestination = offline ? "/help" : "https://traderslink.pro/help";
-  const helpLabel = "Open Help Center";
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [marketHaltAlertsOpen, setMarketHaltAlertsOpen] = useState(false);
@@ -958,20 +957,6 @@ function DashboardShellContent({
           ) : null}
           <Box id={chartWorkspacePage ? "dashboard-chart-toolbar" : ["/scanner", "/trading-workspace", "/trading-workspace/broker"].includes(pathname) ? "dashboard-scanner-toolbar" : undefined} sx={{ flex: 1, minWidth: 0 }} />
           <NotificationCenter notifications={notifications} />
-          <Tooltip title={helpLabel}>
-            <IconButton
-              aria-label={helpLabel}
-              component={Link}
-              href={helpDestination}
-              prefetch={false}
-              sx={{
-                color: "primary.main",
-                "&:hover": { bgcolor: (theme) => theme.palette.mode === "dark" ? theme.palette.action.hover : "rgba(1, 30, 86, 0.04)" },
-              }}
-            >
-              <HelpOutlineRoundedIcon />
-            </IconButton>
-          </Tooltip>
           <Tooltip title="Account">
             <IconButton
               aria-controls={accountMenuOpen ? "dashboard-account-menu" : undefined}
@@ -1004,6 +989,10 @@ function DashboardShellContent({
             <MenuItem component={Link} href="/account/security" onClick={() => setAccountMenuAnchor(null)} prefetch={false}>
               <ListItemIcon><LockRoundedIcon fontSize="small" /></ListItemIcon>
               Security
+            </MenuItem>
+            <MenuItem component={Link} href={helpDestination} onClick={() => setAccountMenuAnchor(null)} prefetch={false}>
+              <ListItemIcon><HelpOutlineRoundedIcon fontSize="small" /></ListItemIcon>
+              Help guide
             </MenuItem>
             <Divider />
             <MenuItem component="button" disabled={signOutPending} onClick={() => { void signOut(); }} type="button">

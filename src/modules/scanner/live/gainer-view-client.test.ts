@@ -138,9 +138,11 @@ describe("actual Top Gainers pushed model and tab interaction", () => {
       })) };
       await page.update({ ...after, gainers, dayGainers: before.momentum });
       const columns = [...gainerTable().querySelectorAll("thead th")].map(cell => cell.textContent);
-      expect(columns).toContain("After-hours Vol");
+      expect(columns).toContain("POST VOL");
       expect(columns).not.toContain("Vol");
-      expect(gainerTable().querySelectorAll("tbody tr:first-child td")[columns.indexOf("After-hours Vol")].textContent).toBe("0");
+      const postVolume=gainerTable().querySelectorAll("tbody tr:first-child td")[columns.indexOf("POST VOL")];
+      expect(postVolume.textContent).toBe("0");
+      expect(postVolume.classList.contains("MuiTableCell-alignLeft")).toBe(true);
       expectOnlyInitialChartRequests(page.fetch);
     } finally {
       window.localStorage.removeItem("traderslink.scanner.volume-columns.v1.gainers");
@@ -488,13 +490,13 @@ describe("alternative stock card view", () => {
     await switchView(page.container,"Top Gainers","Cards");
     expect(turnoverStats()).toEqual(["80%"]);
     await page.update({ ...initial, session:"after_hours", gainers:post, dayGainers:day });
-    expect(cards().textContent).toContain("After-hours Vol");
+    expect(cards().textContent).toContain("POST VOL");
     expect(turnoverStats()).toEqual(["5%", "0%", "—"]);
     await switchView(page.container,"Top Gainers","Two rows");
-    table(page.container.querySelector('table[aria-label="Top Gainers two-row stocks"]')!, "After-hours Vol", ["5%", "0%", "—"]);
+    table(page.container.querySelector('table[aria-label="Top Gainers two-row stocks"]')!, "POST VOL", ["5%", "0%", "—"]);
     await switchView(page.container,"Top Gainers","Table");
     const full = await openFullView(page.container,"Top Gainers");
-    table(full.querySelector("table")!, "After-hours Vol", ["5%", "0%", "—"]);
+    table(full.querySelector("table")!, "POST VOL", ["5%", "0%", "—"]);
   });
 
   it("switches each scanner independently and shows the new Basic Stats without extra requests", async () => {

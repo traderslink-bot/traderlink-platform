@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 import { WorkspaceSavedScanCard } from "./workspace-saved-scan-card";
 import { WorkspaceCardSections } from "./scanner-stock-cards";
 import type { WorkspaceSavedEntry } from "./broker-workspace-data";
+import { DEFAULT_MARKET_EVENTS_SETTINGS } from "@/src/modules/scanner/live/market-events-settings";
 import { ScreenerPressReleaseBoard } from "./screener-press-release-board";
 
 vi.mock("@/app/dashboard-template", () => ({ DashboardPanel: ({children}:{children:ReactNode})=><section>{children}</section> }));
@@ -12,7 +13,7 @@ vi.mock("../../press-releases/press-release-actions", () => ({markPressReleaseRe
 vi.mock("../../press-releases/press-release-article-drawer", () => ({PressReleaseDrawer:()=>null,PressReleaseArticleContent:()=>null}));
 vi.mock("../scanner-country-flag", () => ({ ScannerCountryFlag: () => null }));
 vi.mock("../scanner-result-chart-controls", () => ({
-  ResultChartTimeframe: ()=>null,
+  ResultChartTimeframe: ({symbol}:{symbol:string})=><select aria-label={symbol+" mini chart timeframe"}/>,
   ScanChartTimeframe: ()=><label>Scan timeframe<select aria-label="Timeframe for all mini charts"><option>1m</option></select></label>,
   ResultMiniChart: ({symbol}:{symbol:string})=><section aria-label={symbol+" mini chart"}/>,
 }));
@@ -76,6 +77,9 @@ it("keeps preset readings in Chart mode and honors the ordered optional Cards se
     expect(chart()!.compareDocumentPosition(stats()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await draw("chart",[]);
     expect(chart()).toBeTruthy();
+    const timeframe = node.querySelector('[aria-label="POM mini chart timeframe"]');
+    const news = timeframe?.previousElementSibling;
+    expect(news?.hasAttribute("data-scanner-row-news")).toBe(true);
     expect(stats()?.textContent).toContain("5m Price move");
     expect(stats()?.textContent).toContain("-2.75%");
   } finally {
@@ -93,6 +97,7 @@ it("shows previous-session Market Events headlines and times without a relative 
   const data = {
     articles,compactArticles:articles,headlineStatus:"ready" as const,setArticles:vi.fn(),dates:{today:"2026-11-30",previous:"2026-11-27"},setDates:vi.fn(),
     floatByTicker:{POM:1_200_000},exchangeByTicker:{POM:"NYSE" as const},halts:null,
+    settings:{value:DEFAULT_MARKET_EVENTS_SETTINGS,change:vi.fn(),customized:false,reset:vi.fn()},haltCodeOptions:[],
   };
   const chart = () => node.querySelector('[aria-label="POM mini chart"]');
   try {

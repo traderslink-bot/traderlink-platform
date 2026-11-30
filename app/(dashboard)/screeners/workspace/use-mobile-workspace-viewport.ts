@@ -1,15 +1,32 @@
 'use client';
 import {useEffect,useState,type RefObject} from 'react';
+
 export function useMobileWorkspaceViewport(rootRef:RefObject<HTMLDivElement|null>,enabled:boolean,tabbed:boolean){
-const [height,setHeight]=useState(480);
+  const [height,setHeight]=useState(480);
   useEffect(()=>{
     if(!enabled)return;
-    let frame=0;const safe=document.createElement('div');Object.assign(safe.style,{position:'fixed',visibility:'hidden',pointerEvents:'none',height:'env(safe-area-inset-bottom)',width:'0'});document.body.append(safe);
-    const measure=()=>{const top=(rootRef.current?.getBoundingClientRect().top??0)+window.scrollY;const viewport=window.visualViewport;const h=Math.max(100,Math.floor((viewport?.height??window.innerHeight)-Math.max(0,top)-Math.max(8,safe.getBoundingClientRect().height)));setHeight(old=>old===h?old:h);};
+    let frame=0;
+    const viewport=document.createElement('div');
+    // The small viewport stays stable as the mobile browser toolbar moves.
+    Object.assign(viewport.style,{position:'fixed',visibility:'hidden',pointerEvents:'none',height:'100vh',width:'0'});
+    if(globalThis.CSS?.supports?.('height','100svh'))viewport.style.height='100svh';
+    viewport.style.boxSizing='border-box';
+    viewport.style.paddingBottom='max(8px, env(safe-area-inset-bottom))';
+    document.body.append(viewport);
+    const measure=()=>{
+      const grid=rootRef.current;
+      if(!grid)return;
+      const top=grid.getBoundingClientRect().top+window.scrollY;
+      const bottomInset=parseFloat(getComputedStyle(viewport).paddingBottom)||8;
+      const available=(viewport.getBoundingClientRect().height||window.innerHeight)-Math.max(0,top)-bottomInset;
+      setHeight(Math.max(100,Math.floor(available)));
+    };
     const schedule=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(measure);};
-    const observer=new ResizeObserver(schedule);if(rootRef.current?.parentElement)observer.observe(rootRef.current.parentElement);
-    window.addEventListener('resize',schedule);window.visualViewport?.addEventListener('resize',schedule);window.visualViewport?.addEventListener('scroll',schedule);schedule();
-    return()=>{cancelAnimationFrame(frame);safe.remove();observer.disconnect();window.removeEventListener('resize',schedule);window.visualViewport?.removeEventListener('resize',schedule);window.visualViewport?.removeEventListener('scroll',schedule);};
+    // Observe viewport geometry only. Live result rows cannot trigger a resize.
+    const observer=new ResizeObserver(schedule);
+    observer.observe(viewport);
+    schedule();
+    return()=>{cancelAnimationFrame(frame);observer.disconnect();viewport.remove();};
   },[enabled,tabbed,rootRef]);
-return height;
+  return height;
 }

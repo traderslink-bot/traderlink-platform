@@ -9,7 +9,7 @@ import { createTraderMaterialTheme } from "@/app/mui-theme";
 import { ScannerLayoutToolbar } from "@/app/(dashboard)/screeners/workspace/scanner-layout-editor";
 import { widgets } from "@/app/(dashboard)/screeners/workspace/scanner-desktop-layout";
 
-it("offers a name-only prompt without losing edits to the default layout", async () => {
+it("saves an unnamed Default edit under the next available name", async () => {
   const previous = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
   const container=document.createElement("div");
@@ -23,10 +23,10 @@ it("offers a name-only prompt without losing edits to the default layout", async
     const [visible,setVisible]=useState(widgets);
     return createElement(ScannerLayoutToolbar,{
       addCard:{available:false,onOpen:()=>{},onAdd:()=>{}},
-      editing,name,active:"",setName,saved:[],visible,message:"",canUndo:false,
+      editing,name,active:"",setName,saved:[{ name: "Layout 1", rectangles: {} }],visible,message:"",canUndo:false,
       onEdit:()=>setEditing(true),
       onToggle:widget=>setVisible(current=>current.filter(item=>item!==widget)),
-      onSave:()=>{saved(name,visible);setEditing(false);},
+      onSave:saveName=>{saved(saveName,visible);setEditing(false);},
       onCancel:()=>setEditing(false),onSelect:()=>{},onReset:()=>{},onPreset:()=>{},onUndo:()=>{},
     });
   }
@@ -36,10 +36,6 @@ it("offers a name-only prompt without losing edits to the default layout", async
   const click=(element:HTMLElement)=>act(async()=>{element.click();});
   const settings=()=>document.querySelector('[role="region"][aria-label="Layout settings"]');
   const prompt=()=>document.querySelector('[role="dialog"]');
-  const typeName=(input:HTMLInputElement,name:string)=>act(async()=>{
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(input,name);
-    input.dispatchEvent(new Event("input",{bubbles:true}));
-  });
   try {
     await act(async()=>{
       root.render(createElement(ThemeProvider,{theme:createTraderMaterialTheme("dark")},createElement(Editor)));
@@ -55,29 +51,47 @@ it("offers a name-only prompt without losing edits to the default layout", async
     expect(action("Save").disabled).toBe(false);
     await click(action("Save"));
     expect(settings()).toBeNull();
-    expect(prompt()?.textContent).toContain("Name this layout");
-    expect(prompt()?.querySelectorAll("input")).toHaveLength(1);
-    const input=prompt()!.querySelector("label")!.control as HTMLInputElement;
-    expect(document.activeElement).toBe(input);
-    expect(action("Save",prompt()!).disabled).toBe(true);
-    await typeName(input,"  ");
-    expect(action("Save",prompt()!).disabled).toBe(true);
-    await typeName(input,"Discard this name");
-    await click(action("Cancel",prompt()!));
-    expect(saved).not.toHaveBeenCalled();
-
-    await click(action("Layout settings"));
-    expect(settings()).not.toBeNull();
-    await click(action("Save"));
-    expect(settings()).toBeNull();
-    const reopenedInput=prompt()!.querySelector("input")!;
-    expect(reopenedInput.value).toBe("");
-    await typeName(reopenedInput,"My scanner layout");
-    await click(action("Save",prompt()!));
+    expect(prompt()).toBeNull();
     expect(saved).toHaveBeenCalledOnce();
-    expect(saved).toHaveBeenCalledWith("My scanner layout",widgets.filter(widget=>widget!=="breakouts"));
+    expect(saved).toHaveBeenCalledWith("Layout 2",widgets.filter(widget=>widget!=="breakouts"));
   } finally {
     await act(async()=>{root.unmount();});
+    container.remove();
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previous);
+  }
+});
+
+it("requires confirmation before overwriting the layout being edited", async () => {
+  const previous = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const onSave = vi.fn();
+  const noop = () => {};
+  const click = (scope: ParentNode, name: string) => act(async () => {
+    [...scope.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === name)!.click();
+  });
+  const dialog = () => document.querySelector('[role="dialog"][aria-labelledby="replace-desktop-layout-title"]');
+
+  try {
+    await act(async () => root.render(createElement(ThemeProvider, { theme: createTraderMaterialTheme("dark") },
+      createElement(ScannerLayoutToolbar, {
+        addCard: { available: false, onOpen: noop, onAdd: noop },
+        editing: true, name: "Morning", active: "Morning", saved: [{ name: "Morning", rectangles: {} }],
+        setName: noop, visible: widgets, onToggle: noop, message: "", canUndo: false,
+        onEdit: noop, onSelect: noop, onSave, onCancel: noop, onReset: noop, onPreset: noop, onUndo: noop,
+      }),
+    )));
+    await click(container, "Save");
+    expect(dialog()?.textContent).toContain("Replace “Morning”");
+    expect(onSave).not.toHaveBeenCalled();
+    await click(dialog()!, "Cancel");
+    expect(onSave).not.toHaveBeenCalled();
+    await click(container, "Save");
+    await click(dialog()!, "Replace");
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("Morning");
+  } finally {
+    await act(async () => root.unmount());
     container.remove();
     Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previous);
   }

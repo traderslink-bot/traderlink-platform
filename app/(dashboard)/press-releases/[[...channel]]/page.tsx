@@ -40,7 +40,7 @@ function resolveChannel(segments: readonly string[] | undefined): PressReleaseCh
   }
 }
 export async function generateMetadata({ params }: Pick<PageProps, "params">): Promise<Metadata> {
-  const title = resolveChannel((await params).channel) === "news_filtered" ? "PR Scanner" : "Press Releases";
+  const title = resolveChannel((await params).channel) === "news_filtered" ? "News Scanner" : "Press Releases";
   return {
     description: "Read TradersLink press releases and AI summaries in the dashboard.",
     title: `${title} | TraderLink Platform`,

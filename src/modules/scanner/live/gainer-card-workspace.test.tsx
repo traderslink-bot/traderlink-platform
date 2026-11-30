@@ -251,8 +251,8 @@ describe("actual Trading Workspace gainer-card choices", () => {
       const column = headers.findIndex(header=>header.textContent==="T/O");
       return table.querySelector<HTMLTableRowElement>("tbody tr")!.cells[column].textContent;
     };
-    expect(tableTurnover("gainers","After-hours Vol")).toBe("3%");
-    expect(tableTurnover("momentum","After-hours Vol")).toBe("3%");
+    expect(tableTurnover("gainers","POST VOL")).toBe("3%");
+    expect(tableTurnover("momentum","POST VOL")).toBe("3%");
     await options("gainers");
     await click(switchInput());
     expect(tableTurnover("gainers","Vol")).toBe("40%");
@@ -274,7 +274,7 @@ describe("actual Trading Workspace gainer-card choices", () => {
     const volume = card("gainers").querySelectorAll("tbody tr:first-child td")[volumeIndex];
     expect(volume.textContent).toBe("125K");
     expect(volume.classList.contains("MuiTableCell-alignLeft")).toBe(true);
-    expect(card("momentum").querySelector("thead")?.textContent).toContain("After-hours Vol");
+    expect(card("momentum").querySelector("thead")?.textContent).toContain("POST VOL");
     const menu = await openScannerMenu("gainers");
     expect(menu.querySelector('[role="option"][data-value="live:gainers"]')?.textContent).toBe("Top Gainers");
     expect(menu.querySelector('[role="option"][aria-selected="true"]')?.textContent).toBe("Top Gainers (pre/reg)");

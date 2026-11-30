@@ -8,6 +8,7 @@ export const DEFAULT_PREMARKET_PULLBACK_CONTROLS:PremarketPullbackControls=Objec
   enabled:true,displayLimit:20,minimumPullbackPercent:20,removeWithinPercent:18,
 });
 type Reference={high:number;volume:number|null;frozen:boolean};
+type ObservedFall={high:number;highAt:number;low:number;lowAt:number};
 type SessionHighs={regular:number|null;afterHours:number|null};
 const positive=(value:unknown):value is number=>typeof value==="number"&&Number.isFinite(value)&&value>0;
 const volume=(value:unknown):number|null=>typeof value==="number"&&Number.isSafeInteger(value)&&value>=0?value:null;
@@ -18,6 +19,7 @@ export class PremarketPullbackBook {
   private session:ScannerSession|null=null;
   private references=new Map<string,Reference>();
   private sessionHighs=new Map<string,SessionHighs>();
+  private observedFalls=new Map<string,Partial<Record<ScannerSession,ObservedFall>>>();
   private quotes=new Map<string,NormalizedSnapshot>();
   private included=new Set<string>();
   private selectionKey="";
@@ -25,9 +27,10 @@ export class PremarketPullbackBook {
     this.references.delete(symbol);
     this.sessionHighs.delete(symbol);
     this.quotes.delete(symbol);
+    this.observedFalls.delete(symbol);
     this.included.delete(symbol);
   }
-  clear(){this.date="";this.session=null;this.references.clear();this.sessionHighs.clear();this.quotes.clear();this.included.clear();this.selectionKey="";}
+  clear(){this.date="";this.session=null;this.references.clear();this.sessionHighs.clear();this.observedFalls.clear();this.quotes.clear();this.included.clear();this.selectionKey="";}
   evaluate(input:{universe:DailyUniverse;session:ScannerSession;now:number;snapshots:readonly NormalizedSnapshot[];
     floats:ReadonlyMap<string,FloatFact>;activity:(symbol:string)=>RollingActivity;rapidDrops?:readonly DeclineRow[];controls?:PremarketPullbackControls}):PremarketPullbackResults{
     const controls=input.controls??DEFAULT_PREMARKET_PULLBACK_CONTROLS;
@@ -36,7 +39,7 @@ export class PremarketPullbackBook {
     if(key!==this.selectionKey){this.included.clear();this.selectionKey=key;}
     if(this.session!==input.session){this.quotes.clear();this.session=input.session;}
     const members=new Map(input.universe.stocks.map(stock=>[stock.symbol,stock]));
-    for(const map of [this.references,this.sessionHighs,this.quotes])for(const symbol of map.keys())if(!members.has(symbol))map.delete(symbol);
+    for(const map of [this.references,this.sessionHighs,this.observedFalls,this.quotes])for(const symbol of map.keys())if(!members.has(symbol))map.delete(symbol);
     for(const symbol of this.included)if(!members.has(symbol))this.included.delete(symbol);
     if(!controls.enabled){this.included.clear();return {rows:[],total:0,missingReferenceCount:0,controls};}
     for(const quote of input.snapshots){
@@ -71,6 +74,18 @@ export class PremarketPullbackBook {
       }
       this.sessionHighs.set(quote.symbol,highs);
       this.quotes.set(quote.symbol,quote);
+      let falls=this.observedFalls.get(quote.symbol);
+      const sessionHigh=input.session==="premarket"?this.references.get(quote.symbol)?.high:
+        input.session==="regular"?highs.regular:highs.afterHours;
+      const at=quote.priceTimeBasis==="session_observation"?quote.receivedAt:quote.providerAt;
+      if(sessionHigh===quote.price){
+        falls??={};
+        falls[input.session]={high:quote.price,highAt:at,low:quote.price,lowAt:at};
+        this.observedFalls.set(quote.symbol,falls);
+      }
+      if(falls)for(const fall of Object.values(falls)){
+        if(at>fall.highAt&&quote.price<fall.low){fall.low=quote.price;fall.lowAt=at;}
+      }
     }
     const rapidBySymbol=new Map((input.rapidDrops??[]).filter(row=>row.drop).map(row=>[row.symbol,row.drop!]));
     const rows:PremarketPullbackRow[]=[];let missingReferenceCount=0;
@@ -86,6 +101,9 @@ export class PremarketPullbackBook {
       const reference=candidates.reduce<(typeof candidates)[number]|null>((best,item)=>!best||item.high>best.high?item:best,null);
       if(!reference){missingReferenceCount++;this.included.delete(symbol);continue;}
       const below=-priceChangePercent(quote.price, reference.high),rapidDrop=rapidBySymbol.get(symbol);
+      const observed=this.observedFalls.get(symbol)?.[reference.session];
+      const fallTimeSeconds=rapidDrop?.durationSeconds??(observed?.high===reference.high&&observed.lowAt>observed.highAt
+        ? Math.round((observed.lowAt-observed.highAt)/1000):undefined);
       const boundary=this.included.has(symbol)?controls.removeWithinPercent:controls.minimumPullbackPercent;
       if(below<boundary||below<=0){this.included.delete(symbol);continue;}
       this.included.add(symbol);
@@ -102,7 +120,7 @@ export class PremarketPullbackBook {
         belowHighPercent:below,backToHighPercent:priceChangePercent(reference.high, quote.price),
         oneMinuteVolume:activity.oneMinuteVolume,fiveMinuteVolume:activity.fiveMinuteVolume,
         spreadPercent:quote.bid!==null&&quote.ask!==null&&quote.bid>0&&quote.ask>=quote.bid?(quote.ask-quote.bid)/((quote.ask+quote.bid)/2)*100:null,
-        receivedAtUtc:new Date(quote.receivedAt).toISOString(),news:[],...(rapidDrop?{rapidDrop}:{})});
+        receivedAtUtc:new Date(quote.receivedAt).toISOString(),news:[],...(rapidDrop?{rapidDrop}:{}),...(fallTimeSeconds!==undefined?{fallTimeSeconds}:{})});
     }
     rows.sort((a,b)=>b.belowHighPercent-a.belowHighPercent||a.symbol.localeCompare(b.symbol));
     return {rows:rows.slice(0,controls.displayLimit),total:rows.length,missingReferenceCount,controls};

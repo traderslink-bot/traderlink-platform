@@ -1,4 +1,4 @@
-import { gatewayWireEnabled, gatewayWireUrl, gatewayWireQuery, decodeGatewayWire, GatewayWireFrames } from "../../market-data/transport/gateway-wire";
+import { gatewayWireEnabled, gatewayWireUrl, gatewayWireQuery, decodeGatewayWire } from "../../market-data/transport/gateway-wire";
 import "server-only";
 import { hasMarketToolsDashboardReadAccess } from "@/src/modules/market-data/server/market-tools-dashboard-access";
 import { hasSharedChartDataAccess } from "@/src/modules/market-data/server/chart-dashboard-access";
@@ -12,7 +12,8 @@ import { chartSymbol } from "./candles";
 import { parseChartArchiveWindow, readChartArchivePage } from "./chart-archive-history";
 import { matchesBrowserDataSession } from "@/src/modules/market-data/server/browser-data-session";
 import { browserChartHistory } from "@/src/modules/market-data/server/browser-chart-history";
-import { BrowserChartFrames } from "@/src/modules/market-data/server/browser-chart-events";
+import { parseMiniChartStreams } from "./mini-chart-stream-contract";
+import { sharedAlpacaChartResponse } from "./shared-chart-upstream";
 
 export async function proxyAlpacaChart(request: Request, stream: boolean, internalHistory = false): Promise<Response> {
   const safeHeaders = { "Cache-Control": "private, no-store" };
@@ -20,9 +21,15 @@ export async function proxyAlpacaChart(request: Request, stream: boolean, intern
     const identity = requireTraderLinkPlatformRequestIdentity(request.headers);
     const local = identity.mode === "local_development" && process.env.NODE_ENV !== "production";
     const query = new URL(request.url).searchParams;
-    const mini = !internalHistory && (query.has("miniFrame") || query.has("mini"));
+    const batch = stream && query.get("symbols");
+    let batchTargets: ReturnType<typeof parseMiniChartStreams> | undefined;
+    if (batch !== false && batch !== null) {
+      try { batchTargets = parseMiniChartStreams(batch); }
+      catch { return Response.json({ error:"invalid_symbol" }, { status:400, headers:safeHeaders }); }
+    }
+    const mini = !internalHistory && (Boolean(batchTargets) || query.has("miniFrame") || query.has("mini"));
     if (mini && (stream ? query.get("mini") !== "1" || [...query.keys()].some(key =>
-      !["symbol", "daily", "generation", "mini"].includes(key) || query.getAll(key).length !== 1) :
+      !(batchTargets ? ["symbols", "generation", "mini"] : ["symbol", "daily", "generation", "mini"]).includes(key) || query.getAll(key).length !== 1) :
       query.has("mini") || !query.has("miniFrame"))) {
       return Response.json({ error: "invalid_history_range" }, { status: 400, headers: safeHeaders });
     }
@@ -34,7 +41,7 @@ export async function proxyAlpacaChart(request: Request, stream: boolean, intern
       return Response.json({ error: "invalid_history_range" }, { status: 400, headers: safeHeaders });
     }
     let symbol: string;
-    try { symbol = chartSymbol(query.get("symbol") ?? ""); } catch { return Response.json({ error: "invalid_symbol" }, { status: 400, headers: safeHeaders }); }
+    try { symbol = batchTargets ? "" : chartSymbol(query.get("symbol") ?? ""); } catch { return Response.json({ error: "invalid_symbol" }, { status: 400, headers: safeHeaders }); }
     const archiveRequested = !stream && !internalHistory && query.get("archive") === "1";
     const archive = archiveRequested ? parseChartArchiveWindow(query) : null;
     if (archiveRequested && (!archive || query.get("scannerIndicators") === "1" || query.has("overnight"))) {
@@ -72,6 +79,7 @@ export async function proxyAlpacaChart(request: Request, stream: boolean, intern
       return Response.json({error:"provider_changed"},{status:409,headers:safeHeaders});
     }
     if (archive && selection.provider !== "alpaca") return Response.json({ state: "miss" }, { headers: safeHeaders });
+    if(batchTargets && selection.provider!=="alpaca")return Response.json({error:"chart_unavailable"},{status:409,headers:safeHeaders});
     if(selection.provider==="moomoo"){
       const {moomooChartResponse}=await import("@/src/modules/market-data/server/moomoo-chart-response");
       const result = await moomooChartResponse(request,stream,symbol,daily,feature,miniWindow);
@@ -120,22 +128,34 @@ export async function proxyAlpacaChart(request: Request, stream: boolean, intern
           : Response.json({ state: "miss" }, { headers: safeHeaders });
       }
     }
-    const endpoint = stream ? "stream" : rawHistory ? "chart-unadjusted-history" : overnight ? "chart-overnight-history" : paged ? "history" : "bars";
     const wire=gatewayWireEnabled();
+    if (stream) {
+      const targets=batchTargets ?? [{symbol,daily}];
+      const inputs=targets.map(target=>{
+        const url=wire?gatewayWireUrl(configured,"stream"):new URL("stream",configured.endsWith("/")?configured:`${configured}/`);
+        url.searchParams.set("symbol",target.symbol);
+        if(target.daily)url.searchParams.set("daily","1");
+        if(overnight)url.searchParams.set("overnight","1");
+        if(wire)url.search=gatewayWireQuery(url.searchParams).toString();
+        return {...target,url,wire,token,overnight};
+      });
+      return await sharedAlpacaChartResponse(inputs,request,selected,Boolean(batchTargets),safeHeaders);
+    }
+    const endpoint = rawHistory ? "chart-unadjusted-history" : overnight ? "chart-overnight-history" : paged ? "history" : "bars";
     const upstreamUrl = wire?gatewayWireUrl(configured,endpoint):new URL(endpoint, configured.endsWith("/") ? configured : `${configured}/`);
-    upstreamUrl.searchParams.set("symbol", symbol);
+    upstreamUrl.searchParams.set("symbol",symbol);
     if (paged && window) {
       upstreamUrl.searchParams.set("timeframe",daily?"1Day":"1Min");
       upstreamUrl.searchParams.set("start",String(window.start));upstreamUrl.searchParams.set("end",String(window.end));
       if (dailyStartup === "1") upstreamUrl.searchParams.set("dailyStartup", "1");
     } else if (daily) upstreamUrl.searchParams.set("daily", "1");
-    if ((stream || rawHistory) && overnight) upstreamUrl.searchParams.set("overnight", "1");
+    if (rawHistory && overnight) upstreamUrl.searchParams.set("overnight", "1");
     if(wire)upstreamUrl.search=gatewayWireQuery(upstreamUrl.searchParams).toString();
     const cancellation = new AbortController();
     const abort = () => cancellation.abort();
     request.signal.addEventListener("abort", abort, { once: true });
     if (request.signal.aborted) abort();
-    const timeout = setTimeout(abort, stream ? 15_000 : 25_000);
+    const timeout = setTimeout(abort, 25_000);
     let upstream: Response;
     try { upstream = await fetch(upstreamUrl, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: cancellation.signal, redirect: "error" }); }
     catch { clearTimeout(timeout); request.signal.removeEventListener("abort", abort); throw Error("gateway_unavailable"); }
@@ -145,7 +165,7 @@ export async function proxyAlpacaChart(request: Request, stream: boolean, intern
       if (overnight && upstream.status === 404) return Response.json({ error: "overnight_unavailable" }, { status: 404, headers: safeHeaders });
       return Response.json({ error: upstream.status === 429 ? "busy" : "gateway_unavailable" }, { status: upstream.status === 429 ? 429 : 502, headers: safeHeaders });
     }
-    if (!stream) { try {
+    try {
       const raw=await upstream.json();
       const payload=wire?decodeGatewayWire(endpoint,raw) as Record<string,unknown>:raw;
       if(!selected())return Response.json({error:"provider_changed"},{status:409,headers:safeHeaders});
@@ -171,24 +191,6 @@ export async function proxyAlpacaChart(request: Request, stream: boolean, intern
         return Response.json(browserChartHistory({...chartHistoryPage(payload.bars as Candle[],pageWindow,daily),...(rawHistory?{adjustment:"raw" as const}:{}),basisDate:payload.basisDate,...(from !== null ? {catchUpFrom:window.start} : {}),...(!daily?{calendar:payload.calendar??{available:false}}:{calendars:payload.calendars??[]})}),{headers:safeHeaders});
       }
       return Response.json(internalHistory ? payload : browserChartHistory(payload), { headers: safeHeaders });
-    } finally { request.signal.removeEventListener("abort", abort); } }
-    const reader = upstream.body.getReader();
-    const frames = new BrowserChartFrames();
-    const wireFrames=wire?new GatewayWireFrames("stream"):null;
-    const body = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        try {
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) { wireFrames?.finish(); request.signal.removeEventListener("abort", abort); controller.close(); return; }
-            if(!selected()){request.signal.removeEventListener("abort",abort);await reader.cancel();controller.close();return;}
-            const output = frames.write(wireFrames?wireFrames.write(value):value);
-            if (output.byteLength) { controller.enqueue(output); return; }
-          }
-        } catch { request.signal.removeEventListener("abort", abort); cancellation.abort(); await reader.cancel().catch(()=>{}); controller.error(Error("Chart connection interrupted")); }
-      },
-      async cancel() { cancellation.abort(); request.signal.removeEventListener("abort", abort); await reader.cancel().catch(() => {}); },
-    });
-    return new Response(body, { headers: { ...safeHeaders, "Content-Type": "text/event-stream", "X-Accel-Buffering": "no" } });
+    } finally { request.signal.removeEventListener("abort", abort); }
   } catch { return Response.json({ error: "chart_unavailable" }, { status: 503, headers: safeHeaders }); }
 }

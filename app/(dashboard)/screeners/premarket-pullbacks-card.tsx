@@ -1,5 +1,8 @@
 "use client";
 
+import { scannerFallTime } from "./scanner-fall-time";
+import { ResultChartTimeframe } from "./scanner-result-chart-controls";
+
 import { ScannerChartExpansionButton, ScannerExpandedChartRow, ScannerPresetMiniChart, useExpandedScannerCharts } from "./scanner-preset-chart-view";
 import { scannerPrice as price } from "./scanner-price";
 
@@ -53,11 +56,6 @@ function ChartButton<T extends DropChartTarget>({row,onOpenChart}:{row:T;onOpenC
 
 const RAPID_DROP_HELP = "By default, a stock qualifies when it falls 30% or more from a recent peak within 5 minutes. The flag clears at 75% recovery of that drop or after 5 minutes, whichever comes first.";
 
-function rapidFallTime(seconds: number) {
-  const minutes = Math.floor(seconds / 60);
-  return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
-}
-
 function RapidMarker() {
   return <Tooltip describeChild title={RAPID_DROP_HELP}>
     <BoltRoundedIcon role="img" aria-label="Recent rapid drop"
@@ -83,7 +81,7 @@ function HighDropsTable({rows,full,twoRows,onOpenChart,haltByTicker}:{rows:reado
           {!twoRows&&<><TableCell sx={{px:"0.125rem !important"}}><Stack direction="row" sx={{alignItems:"center",gap:0.4}}><ChartButton row={row} onOpenChart={onOpenChart}/><ScannerRowNews news={row.news}/></Stack></TableCell>
           <TableCell sx={{pr:"0 !important",textAlign:"center"}}><ScannerChartExpansionButton symbol={row.symbol} open={open} onToggle={toggle}/></TableCell></>}
           <TableCell data-scanner-sticky-ticker><Stack direction="row" sx={{alignItems:"center",gap:0.25,flexWrap:"wrap"}}><ScannerPageTicker symbol={row.symbol}/><ScreenerHaltIndicator halt={haltByTicker.get(row.symbol)}/>{row.rapidDrop?<RapidMarker/>:null}</Stack></TableCell>
-          <TableCell sx={{color:scannerGainColor(row.changePercent)}}>{price(row.price)}</TableCell><TableCell sx={{color:scannerGainColor(-row.belowHighPercent),fontWeight:750}}>{wholePercent.format(row.belowHighPercent)}%</TableCell><TableCell><Typography component="span" sx={{font:"inherit"}}>{price(row.referenceHigh)}</Typography><Typography component="span" sx={{color:"warning.main",fontSize:"0.55rem",fontWeight:800,ml:0.4}}>{source}</Typography></TableCell><TableCell>{row.rapidDrop ? rapidFallTime(row.rapidDrop.durationSeconds) : "—"}</TableCell>{volumes.map(metric => <TableCell key={metric}>{shares(row[metric] ?? null)}</TableCell>)}
+          <TableCell sx={{color:scannerGainColor(row.changePercent)}}>{price(row.price)}</TableCell><TableCell sx={{color:scannerGainColor(-row.belowHighPercent),fontWeight:750}}>{wholePercent.format(row.belowHighPercent)}%</TableCell><TableCell><Typography component="span" sx={{font:"inherit"}}>{price(row.referenceHigh)}</Typography><Typography component="span" sx={{color:"warning.main",fontSize:"0.55rem",fontWeight:800,ml:0.4}}>{source}</Typography></TableCell><TableCell>{scannerFallTime(row.fallTimeSeconds ?? row.rapidDrop?.durationSeconds)}</TableCell>{volumes.map(metric => <TableCell key={metric}>{shares(row[metric] ?? null)}</TableCell>)}
         {!twoRows&&<TableCell><ScannerCountryFlag country={row.country}/></TableCell>}
           </TableRow>
           {twoRows&&<TableRow data-two-row-tools={row.symbol}>
@@ -111,13 +109,14 @@ function RecentRapidDrops({ rows, onOpenChart, haltByTicker, resultsView }: {
             <ScannerPageTicker symbol={row.symbol}/>
             <RapidMarker/>
             <ScannerCountryFlag country={row.country}/><ScannerRowNews news={row.news}/>
+            {resultsView==="chart" && <ResultChartTimeframe symbol={row.symbol}/>}
             <ScreenerHaltIndicator halt={haltByTicker.get(row.symbol)}/>
             <Typography variant="inherit" sx={{fontWeight:750,color:scannerGainColor(row.drop.maximumDropPercent)}}>{wholePercent.format(row.drop.maximumDropPercent)}%</Typography>
-            <Typography variant="inherit" color="text.secondary">in {rapidFallTime(row.drop.durationSeconds)}</Typography>
+            <Typography variant="inherit" color="text.secondary">in {scannerFallTime(row.drop.durationSeconds)}</Typography>
             {resultsView==="table" && <ScannerChartExpansionButton symbol={row.symbol} open={expanded.has(row.symbol)} onToggle={()=>toggle(row.symbol)}/>}
           </Stack>
           {(resultsView==="chart" || (resultsView==="table" && expanded.has(row.symbol))) &&
-            <ScannerPresetMiniChart symbol={row.symbol} emphasized={resultsView==="chart"}/>}
+            <ScannerPresetMiniChart symbol={row.symbol} emphasized={resultsView==="chart"} headerTimeframe={resultsView==="chart"}/>}
         </Box>)}
       </Box>
   </Box>;

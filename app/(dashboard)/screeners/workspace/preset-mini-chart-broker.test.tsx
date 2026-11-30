@@ -55,12 +55,15 @@ it("loads only broker history for visible Workspace minis and borrows a matching
   try {
     await act(async()=>root.render(
       <WorkspaceBrokerChartProvider><ScanChartScope scanId="workspace:broker-test" initialFrame="5m">
-        <ScannerPresetMiniChart symbol="POM"/><ScannerPresetMiniChart symbol="BENF"/>
+        <ScannerPresetMiniChart symbol="POM"/><ScannerPresetMiniChart symbol="BENF" headerTimeframe/>
       </ScanChartScope></WorkspaceBrokerChartProvider>,
     ));
     await vi.waitFor(async()=>{await act(async()=>{});expect(targets.size).toBe(2);});
     expect(requests.every(url=>url.endsWith("/broker/charts/provider"))).toBe(true);
     expect(sockets).toHaveLength(0);
+    const overlay = element.querySelector('[aria-label="POM mini chart timeframe"]')?.parentElement?.parentElement;
+    expect(overlay && getComputedStyle(overlay).position).toBe("absolute");
+    expect(element.querySelector('[aria-label="BENF mini chart timeframe"]')).toBeNull();
     await act(async()=>{
       observerCallbacks[0]([...targets].map(target=>({target,isIntersecting:true,intersectionRatio:1} as IntersectionObserverEntry)),
         {} as IntersectionObserver);
@@ -70,7 +73,9 @@ it("loads only broker history for visible Workspace minis and borrows a matching
       expect(chart("POM")?.textContent).toMatch(/^History\b/);
       expect(chart("BENF")?.textContent).toMatch(/^History\b/);
     });
-    expect(requests.filter(url=>url.startsWith("/api/trading-workspace/broker/charts/bars?"))).toHaveLength(2);
+    const history = requests.filter(url=>url.startsWith("/api/trading-workspace/broker/charts/bars?"));
+    expect(history).toHaveLength(2);
+    expect(history.every(url=>new URL(url,location.href).searchParams.get("miniLimit")==="36")).toBe(true);
     expect(requests.every(url=>url.startsWith("/api/trading-workspace/broker/charts/"))).toBe(true);
     expect(sockets).toHaveLength(0);
     await act(async()=>{

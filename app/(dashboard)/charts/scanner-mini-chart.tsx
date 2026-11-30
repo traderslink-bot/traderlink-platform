@@ -4,7 +4,8 @@ import { Box, useTheme } from "@mui/material";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IChartApi, UTCTimestamp } from "lightweight-charts";
 import type { Candle, ChartTimeframe } from "@/src/modules/scanner/alpaca/candles";
-import { isMiniChartFrame } from "@/src/modules/scanner/alpaca/mini-chart-history";
+import { DEFAULT_CANDLE_SPACING } from "@/src/modules/scanner/alpaca/chart-default-view";
+import { isMiniChartFrame, miniChartBarLimit } from "@/src/modules/scanner/alpaca/mini-chart-history";
 import { miniChartEntry, type MiniChartSnapshot } from "./scanner-mini-chart-data";
 import { useChartMarketData } from "./use-chart-market-data";
 
@@ -65,18 +66,19 @@ function sameCandle(left: Candle, right: Candle) {
 }
 
 const exchangeTime = new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hour:"numeric",minute:"2-digit"});
-const exchangeDate = new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",month:"short",day:"numeric"});
 
 export function ScannerMiniChart({ symbol, timeframe }: { symbol: string; timeframe: ChartTimeframe }) {
   const container = useRef<HTMLDivElement>(null);
+  const [width,setWidth] = useState<number>();
+  const limit = width !== undefined && isMiniChartFrame(timeframe) ? miniChartBarLimit(width,timeframe) : undefined;
   const [activity, setActivity] = useState<Activity>("hidden");
   const [caption, setCaption] = useState<{key:string; text:string}>();
   const provider = useChartMarketData("scanners",activity!=="hidden");
   const { bars, stream } = provider.endpoints;
   const scope = provider.broker ? provider.generation : provider.scope;
-  const source = useMemo(()=>provider.ready && scope && isMiniChartFrame(timeframe) ? {
-    symbol,frame:timeframe,generation:provider.generation,scope,barsEndpoint:bars,streamEndpoint:stream,broker:provider.broker,
-  } : undefined,[bars,provider.broker,provider.generation,provider.ready,scope,stream,symbol,timeframe]);
+  const source = useMemo(()=>provider.ready && scope && limit !== undefined && isMiniChartFrame(timeframe) ? {
+    symbol,frame:timeframe,generation:provider.generation,scope,barsEndpoint:bars,streamEndpoint:stream,broker:provider.broker,limit,
+  } : undefined,[bars,limit,provider.broker,provider.generation,provider.ready,scope,stream,symbol,timeframe]);
   const sourceKey = source ? JSON.stringify(source) : "";
   const theme = useTheme();
   const color = theme.palette.text.secondary, line = theme.palette.divider;
@@ -85,6 +87,20 @@ export function ScannerMiniChart({ symbol, timeframe }: { symbol: string; timefr
     const element = container.current;
     if (!element || typeof IntersectionObserver === "undefined") return;
     return observeChart(element,setActivity);
+  },[]);
+
+  useEffect(()=>{
+    const element=container.current;
+    if (!element) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const measure=()=>setWidth(element.getBoundingClientRect().width || 300);
+    const observer=typeof ResizeObserver!=="undefined" ? new ResizeObserver(()=>{
+      clearTimeout(timer);
+      timer=setTimeout(measure,180);
+    }) : undefined;
+    observer?.observe(element);
+    const initial=requestAnimationFrame(measure);
+    return()=>{cancelAnimationFrame(initial);clearTimeout(timer);observer?.disconnect();};
   },[]);
 
   useEffect(()=>{
@@ -107,7 +123,7 @@ export function ScannerMiniChart({ symbol, timeframe }: { symbol: string; timefr
     const unwatch = entry.watch(value=>{
       latest = value;
       schedule();
-      const lastBar = timeframe === "1D" ? exchangeDate.format(value.at*1_000) : `${exchangeTime.format(value.at*1_000)} ET`;
+      const lastBar = `${exchangeTime.format(value.at*1_000)} ET`;
       const text = value.status === "unavailable" ? "Candles unavailable"
         : value.status === "loading" ? "Loading candles"
         : value.status === "stale" ? value.at ? `Stale · ${lastBar}` : "Waiting for candles"
@@ -120,8 +136,8 @@ export function ScannerMiniChart({ symbol, timeframe }: { symbol: string; timefr
       const instance=chart=createChart(element,{
         autoSize:true,layout:{background:{type:ColorType.Solid,color:"transparent"},textColor:color,fontSize:10,attributionLogo:false},
         rightPriceScale:{borderColor:line,scaleMargins:{top:.12,bottom:.10},entireTextOnly:true},
-        timeScale:{visible:false,rightOffset:1,barSpacing:4},
-        handleScroll:false,handleScale:false,crosshair:{mode:CrosshairMode.Hidden},
+        timeScale:{visible:false,rightOffsetPixels:6,barSpacing:DEFAULT_CANDLE_SPACING[timeframe]},
+        handleScroll:false,handleScale:false,crosshair:{mode:CrosshairMode.Hidden,horzLine:{labelVisible:false}},
         grid:{vertLines:{visible:false},horzLines:{color:line}},
       });
       const candles=instance.addSeries(CandlestickSeries,{
@@ -141,7 +157,11 @@ export function ScannerMiniChart({ symbol, timeframe }: { symbol: string; timefr
           return;
         }
         candles.setData(next.map(bar=>({...bar,time:bar.time as UTCTimestamp})));
-        if (last && (!previousLast || previous!.length!==next.length || previous![0].time!==next[0].time)) instance.timeScale().fitContent();
+        if (last && (!previousLast || previous!.length!==next.length || previous![0].time!==next[0].time)) {
+          instance.timeScale().resetTimeScale();
+          // The library grows its price scale automatically but only shrinks it on a full layout.
+          instance.priceScale("right").applyOptions({});
+        }
       };
       schedule();
     }).catch(()=>{
@@ -160,6 +180,6 @@ export function ScannerMiniChart({ symbol, timeframe }: { symbol: string; timefr
     sx={{position:"relative",height:"100%",minHeight:104,width:"100%",minWidth:0,overflow:"hidden",touchAction:"pan-y"}}>
     <Box ref={container} role="img" aria-label={`${symbol} ${timeframe} candle chart`}
       sx={{position:"absolute",inset:0,pointerEvents:"none"}}/>
-    {text && <Box role="status" sx={{position:"absolute",left:4,top:3,px:.5,py:.125,fontSize:10,color:"text.secondary",bgcolor:"background.paper",pointerEvents:"none"}}>{text}</Box>}
+    {text && <Box role="status" sx={{position:"absolute",left:4,bottom:3,px:.5,py:.125,fontSize:10,color:"text.secondary",bgcolor:"background.paper",pointerEvents:"none"}}>{text}</Box>}
   </Box>;
 }

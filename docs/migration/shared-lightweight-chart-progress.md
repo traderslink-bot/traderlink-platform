@@ -1,5 +1,11 @@
 # Shared Lightweight Chart design workspace
 
+## November 30 — Alpaca mini-chart live delivery
+
+Production chart-stream logs showed 90 HTTP 429 responses out of 101 requests in a nine-minute sample. The running gateway protects ordinary charts with the existing shared eight-symbol and 16-connection caps. Visible Alpaca mini charts now share a browser stream per provider session, with bounded groups tagged by symbol and daily or intraday source. They reuse the gateway's existing Alpaca socket and candle books. The ordinary chart cap, Moomoo's one-chart policy, and candle history reads retain their existing behavior.
+
+Release must pair the backward-compatible Alpaca Gateway support with the Platform client and proxy. Verify visible mini charts across multiple tickers under normal market activity after the combined release.
+
 ## November 27 — independent crosshairs and indicator additions
 
 The four-panel Market Charts and Trade Workspace flows now keep crosshair movement and candle readouts on the panel under the pointer. The indicator editor shows **Apply to** before the add menu, including on a chart with zero indicators. Local definitions follow the existing open-panel identity and survive reload. An explicit **All charts** change applies to the matching indicator type across the account. Indicators previously saved to account defaults still appear on all charts.

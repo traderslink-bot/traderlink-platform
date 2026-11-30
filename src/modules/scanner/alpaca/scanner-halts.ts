@@ -9,6 +9,10 @@ import type { AlpacaTradingStatus } from "./trading-status";
 const NASDAQ_CARD_CODES = new Set(["T1", "T2", "T5", "T6", "T12", "LUDP", "LUDS"]);
 const CTA_EQUIVALENT_CODES = new Set(["P", "D", "A", "M"]);
 
+export const ALPACA_MARKET_EVENTS_HALT_CODES: readonly string[] = Object.freeze([
+  ...NASDAQ_CARD_CODES, ...CTA_EQUIVALENT_CODES,
+]);
+
 function allowedCardReason(status: AlpacaTradingStatus): boolean {
   const code = status.reasonCode?.trim().toUpperCase();
   if (!code) return false;
@@ -64,6 +68,13 @@ function clockSecond(time: string | null): string | undefined {
   return time?.match(/^(\d{1,2}:\d{2}:\d{2})(?:\.\d+)?$/u)?.[1].padStart(8, "0");
 }
 
+function secondsOfDay(time: string | null): number {
+  const clock = clockSecond(time);
+  if (!clock) return Number.NaN;
+  const [hours, minutes, seconds] = clock.split(":").map(Number);
+  return hours * 3600 + minutes * 60 + seconds;
+}
+
 /** The exchange schedule can annotate a current pause, never create or clear one. */
 export function enrichAlpacaResumeSchedule(
   active: readonly ScannerActiveHalt[], todaySchedule: readonly ExchangeResumeSchedule[],
@@ -71,7 +82,12 @@ export function enrichAlpacaResumeSchedule(
   return active.map(halt => {
     const started = clockSecond(halt.haltTimeEt);
     if (!started) return halt;
-    const matches = todaySchedule.filter(row => row.ticker === halt.ticker && clockSecond(row.haltTimeEt) === started);
+    const tickerSchedule = todaySchedule.filter(row => row.ticker === halt.ticker);
+    const exact = tickerSchedule.filter(row => clockSecond(row.haltTimeEt) === started);
+    // Exchange and SIP timestamps can straddle a second boundary. Keep an
+    // exact match first and refuse ambiguous nearby entries for repeat halts.
+    const matches = exact.length ? exact : tickerSchedule.filter(row =>
+      Math.abs(secondsOfDay(row.haltTimeEt) - secondsOfDay(started)) <= 2);
     if (matches.length !== 1) return halt;
     const schedule = matches[0];
     const planned = (time: string | null) => {

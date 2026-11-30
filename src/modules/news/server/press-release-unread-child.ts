@@ -1,4 +1,5 @@
 import "server-only";
+import { marketCapUsd } from "../contracts/press-release-filters";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
@@ -32,6 +33,7 @@ process.once("message", input => {
     db = new Database(input.databasePath, { readonly: true, fileMustExist: true, timeout: 1000 });
     db.pragma("query_only=ON"); db.pragma("busy_timeout=1000");
     db.pragma("cache_size=-1024");
+    if (input.kind === "scanner") db.function("traderlink_news_cap", { deterministic: true }, ${marketCapUsd.toString()});
     const readBytes = () => {
       try { return Number(/^read_bytes:\s*(\d+)/m.exec(fs.readFileSync("/proc/self/io", "utf8"))[1]); }
       catch { return null; }

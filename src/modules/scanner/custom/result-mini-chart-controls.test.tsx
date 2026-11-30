@@ -8,9 +8,10 @@ import {defaultResultTimeframe, ResultMiniChart, ScanChartScope, ScanChartTimefr
 vi.mock("next/dynamic",()=>({default:()=>({symbol,timeframe}:{symbol:string;timeframe:string})=><output>{symbol}/{timeframe}</output>}));
 
 it("uses the explicit setup timeframe only when rules agree",()=>{
-  const rule={metric:"price" as const,minimum:1,maximum:null,studyFrame:"4h" as const};
-  expect(defaultResultTimeframe({...EMPTY_SCAN,rules:[rule]})).toBe("4h");
+  const rule={metric:"price" as const,minimum:1,maximum:null,studyFrame:"15m" as const};
+  expect(defaultResultTimeframe({...EMPTY_SCAN,rules:[rule]})).toBe("15m");
   expect(defaultResultTimeframe({...EMPTY_SCAN,rules:[rule,{...rule,studyFrame:"1W"}]})).toBe("1m");
+  expect(defaultResultTimeframe({...EMPTY_SCAN,rules:[{...rule,studyFrame:"4h"}]})).toBe("1m");
 });
 
 it("keeps ticker overrides on reorder and scan switches and resets them together",async()=>{
@@ -25,7 +26,11 @@ it("keeps ticker overrides on reorder and scan switches and resets them together
   });
   const values=()=>[...node.querySelectorAll("output")].map(el=>el.textContent);
   try {
+    localStorage.setItem("traderslink.scanner.mini-chart.first","4h");
     await render("first",["MEDS","CLRO"]);
+    expect(values()).toEqual(["MEDS/1m","CLRO/1m"]);
+    const select = node.querySelector<HTMLSelectElement>('select[aria-label="Timeframe for all mini charts"]')!;
+    expect([...select.options].map(option=>option.value)).toEqual(["1m","5m","15m"]);
     await choose("Timeframe for all mini charts","5m");
     await choose("MEDS mini chart timeframe","15m");
     await render("other",["MEDS"]); expect(values()).toEqual(["MEDS/1m"]);

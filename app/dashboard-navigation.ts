@@ -238,7 +238,7 @@ export const DASHBOARD_MAIN_NAVIGATION_GROUPS: readonly DashboardNavigationGroup
       items: Object.freeze([
         Object.freeze({ href: "/trading-workspace", label: "Trading Workspace", icon: "workspace" as const }),
         Object.freeze({ href: "/trading-workspace/broker", label: "Connected Workspace", icon: "workspace" as const }),
-        Object.freeze({ href: "/press-releases/news-filtered", label: "PR Scanner", icon: "newspaper" as const }),
+        Object.freeze({ href: "/press-releases/news-filtered", label: "News Scanner", icon: "newspaper" as const }),
         Object.freeze({ href: "/scanner", label: "Scanner", icon: "scanner" as const }),
         Object.freeze({ href: "/watchlist", label: "Watchlist", icon: "watchlist" as const }),
         Object.freeze({ href: "/screeners", label: "Screeners", icon: "screener" as const }),
@@ -371,7 +371,7 @@ export const DASHBOARD_ROUTE_TITLES: Readonly<Record<string, string>> =
     "/account/membership": "Plan & billing",
     "/notifications": "Notifications",
     "/press-releases": "Press Releases",
-    "/press-releases/news-filtered": "PR Scanner",
+    "/press-releases/news-filtered": "News Scanner",
     "/market-news/week-ahead": "The Week Ahead",
     "/market-news/general": "General Market News",
     "/reverse-splits": "Reverse Splits",

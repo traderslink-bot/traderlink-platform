@@ -348,8 +348,9 @@ export function CustomScanResults({ definition, result, error, page, onPage, onC
         <Stack direction="row" sx={{alignItems:"center",justifyContent:"space-between",gap:0.5,flexWrap:"wrap"}}>
           <Stack direction="row" sx={{alignItems:"center",gap:0.5}}>
             {symbol(row)}<ScannerCountryFlag country={row.country}/><Stack direction="row" sx={{alignItems:"center",gap:0.5,flexWrap:"wrap"}}>
-          {openChart(row)}{releaseAction(row)}{watchlistAction(row)}{reasonAction(row)}{evidenceAction(row)}
-        {(mode==="chart" || cardChart!=="off") && <ResultChartTimeframe symbol={row.symbol}/>}</Stack>
+          {openChart(row)}{releaseAction(row)}
+          {(mode==="chart" || cardChart!=="off") && <ResultChartTimeframe symbol={row.symbol}/>}
+          {watchlistAction(row)}{reasonAction(row)}{evidenceAction(row)}</Stack>
           </Stack>
           <Stack direction="row" sx={{alignItems:"baseline",gap:0.75,fontWeight:700,fontVariantNumeric:"tabular-nums"}}>
             {cell("price",row.price,row.dayChange)}{cell("dayChange",row.dayChange)}
