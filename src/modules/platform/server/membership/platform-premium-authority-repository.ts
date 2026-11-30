@@ -1,4 +1,5 @@
-import { isReviewed210PremiumEventsLedgerPrefix, isReviewed211NewsMembershipsLedger } from "../privacy/platform-erasure-210-boundary";
+import { isReviewed210PremiumEventsLedgerPrefix, isReviewed211NewsMembershipsLedger,
+  isReviewed213MemberDataLedger } from "../privacy/platform-erasure-210-boundary";
 import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import {
@@ -1127,7 +1128,8 @@ export class PlatformPremiumAuthorityRepository implements PlatformPremiumAuthor
     && last?.migration_id === "0217_traderlink_community_stats_forward_checkpoints" && last.module_namespace === "community"
     && last.execution_order === 292 && last.checksum_sha256 === "d0d493935a53c473a73d164101c1bab6193487ca56a4b678ea26cff4d9f7dbec"
    || isReviewed210PremiumEventsLedgerPrefix(ledger)
-   || isReviewed211NewsMembershipsLedger(ledger);
+   || isReviewed211NewsMembershipsLedger(ledger)
+   || isReviewed213MemberDataLedger(ledger);
       if (!reviewedLedger || !this.isCurrentV2(ticket)) throw new PlatformPremiumAuthorityError("unbound");
       const snapshot = this.captureV2(ticket.scope.authorityKey);
       if (snapshot.kind !== "snapshot" || snapshot.policy.state !== "active" || snapshot.policy.guildId !== "1559172784813514803"

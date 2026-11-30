@@ -2,7 +2,7 @@
   "version": "core_partner_erasure_profiles_v1",
   "reviewStatus": "INDEPENDENTLY_REVIEWED",
   "technicalRefsAndExpiryStatus": "independently_reviewed",
-  "schemaSha256": "e2b148f268e6ca409263612d1bc3b3457955db2e6ef07c390c3ba8a45e063016",
+  "schemaSha256": "f33725372503b7104b3b0ccc6094f2066953ad237690177bcad5e5dc1b102ff9",
   "authoritySchemaSha256": "b8a968de4880cf6e5574906a2b569a502bdfd16b7519ddaf41cadab9c77a0961",
   "privacySchemaSha256": "b53da413ac0cc52615171ed4ad337eec41464c553e866995953a96687b7a2c2f",
   "nativeSourceArtifactSha256": "364aa7982a87f4cee623dbcc1d50b3c53a94825a1c964278de18c1481bdc9f76",
@@ -28,13 +28,13 @@
   "qualificationValidUntilUtc": "2027-11-19T05:14:42.950Z",
   "schemaEvidence": {
     "reviewStatus": "INDEPENDENTLY_REVIEWED",
-    "observedSchemaSha256": "e2b148f268e6ca409263612d1bc3b3457955db2e6ef07c390c3ba8a45e063016",
-    "artifactSha256": "0bb472e59a292366afdbcd0fd470ff4ba61b8d71e960e6a51e476eb67ea1eadb",
-    "scope": "Independently reviewed exact synthetic 210→211 schema delta and editorial ownership classification. Production source and image qualification, native profile CAS, current signed inputs, and fresh runtime qualification remain separate."
+    "observedSchemaSha256": "f33725372503b7104b3b0ccc6094f2066953ad237690177bcad5e5dc1b102ff9",
+    "artifactSha256": "e9bb40061717541ced73f36868afa5c645c973f902cc67b832328ee2340a14fb",
+    "scope": "Fresh exact synthetic 211→213 schema and account-erasure review covering all eight tables introduced by 0232 and 0226. Production image qualification, new native profile install, current signed inputs, and fresh runtime qualification remain separate."
   },
   "profiles": [
     {
-      "profileRef": "community_account_erasure_210_v1",
+      "profileRef": "community_account_erasure_213_v1",
       "retentionPolicyRef": "paid_partner_retention_7d_v2",
       "backupPolicyRef": "paid_partner_restore_safety_v2",
       "validUntilUtc": "2027-11-19T05:14:42.950Z",
@@ -43,14 +43,14 @@
   ],
   "sourceQualification": {
     "status": "LOCAL_INDEPENDENTLY_REVIEWED_SYNTHETIC_DELTA_ONLY",
-    "currentSourceCommit": "b588bcfc659a3a4d70e474a7d9f4a47b555018af",
-    "currentSourceTree": "d8f8490dd3a622ead9e45710fee4db787fe9e04f",
-    "predecessorCatalogSha256": "c4a0dcb2ac5453d4ad7897ea5fcb2deb3211859e0b914223c82d7b6950bb7172",
+    "currentSourceCommit": "aa2a4426675c431b1e73f27d8d034a0ea1edfc0d",
+    "currentSourceTree": "fcd54ad6ec1fc1b38bc0d470b52c58f027b2cf3e",
+    "predecessorCatalogSha256": "4d9eed55fa5a4923f33bd28644b5cab940605e24b916d08d1849d0fa555ad37c",
     "scopeEvidence": {
-      "path": "/home/traderlink/projects/traderslink-coordinator/operations/news-0227-erasure-catalog-20261124/schema211-news-erasure-scope-evidence.independently-reviewed.json",
-      "sha256": "0bb472e59a292366afdbcd0fd470ff4ba61b8d71e960e6a51e476eb67ea1eadb"
+      "path": "docs/migration/platform-213-erasure-scope-evidence-20261130.json",
+      "sha256": "e9bb40061717541ced73f36868afa5c645c973f902cc67b832328ee2340a14fb"
     },
-    "exact0227Checksum": "0fc66a860e938c4b3c9d5a583459ca6c9fa4c78644c2e84868ed29bddaec4c6b",
+    "exact213SuffixChecksums": ["aa7380a785058fe3ac26c8ee5e26e999761eb03dad94d85da74467cc0ed9b6e0", "ec4422e3411dccfacc10a94b481833e779d441a7b51750be5b4838c6be9b20a5"],
     "runtimeSourceDraft": {
       "path": "/home/traderlink/projects/traderslink-coordinator/operations/news-0227-runtime-source-20261124/source-only-manifest.json",
       "sha256": "884e47499088238f4d6356d20e125bcad16bf4cc921ea1615af83e309d45dcd2"
@@ -59,8 +59,8 @@
     "finalPhysicalSourceAndImageReviewRequired": true
   },
   "technicalQualification": {
-    "receiptRef": "news_0227_catalog_211_exact_independent_local_review_20261124_v1",
-    "purpose": "Preserve the previously reviewed erasure policy and its original static deadline across only the exact 0227 schema transition. Independently renewed factual inventory and native runtime qualification remain required.",
+    "receiptRef": "platform_213_catalog_exact_local_review_20261130_v1",
+    "purpose": "Apply the unchanged retention and restore policy to a new schema-213 profile only after fresh eight-table synthetic deletion and dependency review. Independently renewed factual inventory and native runtime qualification remain required.",
     "invalidation": "Relevant source/schema/policy/nativeABI/artifact/caller/signing-key trust change requires fresh independent delta review before changed image activation, even before annual expiry. No automatic future source approval. Runtime enforces its actual schema/catalog/native/dynamic checks; full source/caller invalidation also requires Root release gating.",
     "dynamicIndependence": "Static catalog/profile expiry is not clamped to short-lived backup inventory. Inventory must independently be genuinely signed and current for each operation. No Auth/session/native/worker/effect deadline is extended; worker and role-proof30seconds and Core maximum300000ms retained.",
     "backupExposure": "Reviewed explicit until_confirmed_disposition v2 requires minimal authenticated encrypted recovery-point pins, no fake finite horizon, active until genuine confirmed disposition; missing/stale/conflicting inventory or uncovered recovery points hold. Ordinary native root deletion and paid-obligation hold are independently reviewed local cases, not hosted acceptance.",
@@ -72,8 +72,8 @@
   "independentReview": {
     "status": "accepted",
     "reviewerRef": "vps_release_independent_local_review",
-    "receiptRef": "news_0227_catalog_211_exact_independent_local_review_20261124_v1",
-    "reviewedAtUtc": "2026-11-24T02:09:59.005Z",
-    "catalogContentSha256": "5f8d532fd8ff3409f13e21446313bcd211546137aa5bcb8bcc8c39a85db52342"
+    "receiptRef": "platform_213_catalog_exact_local_review_20261130_v1",
+    "reviewedAtUtc": "2026-11-30T04:59:00.000Z",
+    "catalogContentSha256": "6d32192eef34b89bd74e3378898d0b841443b04500617fc358b4d76c29695025"
   }
 }

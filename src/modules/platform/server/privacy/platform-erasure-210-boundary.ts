@@ -84,3 +84,35 @@ export function isReviewed211NewsMembershipsPremiumEventsBoundary(
     && calculatePlatformMigrationChecksum(added) === newsMemberships211.checksum
     && isReviewed210PremiumEventsBoundary(rows.slice(0, 210), manifest.slice(0, 210));
 }
+
+const platform213Suffix = Object.freeze([
+  [211, "0232_platform_member_ai_analysis", "platform", 311,
+    "aa7380a785058fe3ac26c8ee5e26e999761eb03dad94d85da74467cc0ed9b6e0"],
+  [212, "0226_platform_private_watchlist_named_lists", "platform", 312,
+    "ec4422e3411dccfacc10a94b481833e779d441a7b51750be5b4838c6be9b20a5"],
+] as const);
+
+/** Exact schema-213 successor to the reviewed 211 boundary. This remains only
+ * one part of admission: the caller also verifies physical schema, managed
+ * tables, a fresh 213 catalog/profile, native artifacts and runtime evidence. */
+export function isReviewed213MemberDataPremiumEventsBoundary(
+  rows: readonly AppliedPlatformMigrationRow[], manifest: readonly PlatformMigration[],
+): boolean {
+  if (rows.length !== 213 || manifest.length !== 213
+    || !isReviewed211NewsMembershipsPremiumEventsBoundary(rows.slice(0, 211), manifest.slice(0, 211))) return false;
+  return platform213Suffix.every(([index,id,moduleNamespace,executionOrder,checksum]) => {
+    const applied=rows[index],declared=manifest[index];
+    return !!applied&&!!declared&&applied.migration_id===id&&declared.migrationId===id
+      &&applied.module_namespace===moduleNamespace&&declared.moduleNamespace===moduleNamespace
+      &&applied.execution_order===executionOrder&&declared.executionOrder===executionOrder
+      &&applied.checksum_sha256===checksum&&calculatePlatformMigrationChecksum(declared)===checksum;
+  });
+}
+
+export function isReviewed213MemberDataLedger(rows: readonly DescriptorWithSchema[]): boolean {
+  if (rows.length!==213||!isReviewed211NewsMembershipsLedger(rows.slice(0,211))) return false;
+  return platform213Suffix.every(([index,id,moduleNamespace,executionOrder,checksum])=>{
+    const row=rows[index];return !!row&&row.migration_id===id&&row.module_namespace===moduleNamespace
+      &&row.execution_order===executionOrder&&row.checksum_sha256===checksum;
+  })&&rows[212]?.post_schema_sha256==="f33725372503b7104b3b0ccc6094f2066953ad237690177bcad5e5dc1b102ff9";
+}

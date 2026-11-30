@@ -24,7 +24,7 @@ RUN node scripts/platform/build-erasure-worker.cjs --out-dir /app/erasure-worker
 RUN node scripts/platform/build-journal-demo-worker.cjs /app/demo-worker/journal-demo-setup.cjs
 RUN node scripts/platform/build-news-maintenance-command-20261028.cjs
 ARG RAILWAY_GIT_COMMIT_SHA
-RUN node scripts/platform/build-combined-210-release-20261119.cjs
+RUN node scripts/platform/build-combined-213-release-20261130.cjs
 
 FROM base AS runtime
 ENV NODE_ENV=production
@@ -50,7 +50,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/analyzer-maintenance/migrate.cjs 
 RUN mv /app/server.js /app/application-server.js
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/platform/analyzer-image-entrypoint.cjs ./server.js
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/platform/analyzer-exact-ledger.json /app/scripts/platform/analyzer-image-role.json ./
-COPY --from=builder --chown=nextjs:nodejs /app/combined210-package/ ./
+COPY --from=builder --chown=nextjs:nodejs /app/combined213-package/ ./
 
 COPY --from=builder /app/src/scripts/render-public-gainers-request.py /app/src/scripts/render-daily-gainers-preview.py /app/src/scripts/daily-gainers-preview.html /app/src/scripts/daily-gainers-public-nav.html /app/src/scripts/
 
@@ -62,7 +62,7 @@ CMD ["node", "server.js"]
 FROM runtime AS image-census
 USER root
 COPY --from=runtime / /tmp/final-image-root/
-RUN node -e 'const fs=require("node:fs"),cp=require("node:child_process"),c=require("node:crypto"),a=require("node:assert/strict");const hash=b=>c.createHash("sha256").update(b).digest("hex");const roleSha=hash(fs.readFileSync("/app/combined210-image-role.json"));const p=cp.spawnSync("/usr/bin/python3",["-I","-B","/app/combined210-resource-collector.py","emit-image-census","--root","/tmp/final-image-root","--role-sha256",roleSha],{encoding:"utf8",timeout:125000,maxBuffer:67108864});a.equal(p.status,0,p.stderr||"Final-image metadata collection failed");const data=JSON.parse(p.stdout);a.equal(data.unknownCount,0);a.equal(data.roleSha256,roleSha);a.equal(data.kind,"FINAL_IMAGE_METADATA_CENSUS_V1");a(Buffer.byteLength(p.stdout)<=67108864);fs.writeFileSync("/tmp/final-image-census.json",p.stdout,{flag:"wx",mode:256});console.log(JSON.stringify({stage:"combined210_final_image_census",source:data.source,roleSha256:roleSha,censusSha256:hash(Buffer.from(p.stdout)),bytes:Buffer.byteLength(p.stdout),entries:data.entries.length,unknownCount:data.unknownCount}));'
+RUN node -e 'const fs=require("node:fs"),cp=require("node:child_process"),c=require("node:crypto"),a=require("node:assert/strict");const hash=b=>c.createHash("sha256").update(b).digest("hex");const roleSha=hash(fs.readFileSync("/app/combined210-image-role.json"));const p=cp.spawnSync("/usr/bin/python3",["-I","-B","/app/combined213-resource-collector.py","emit-image-census","--root","/tmp/final-image-root","--role-sha256",roleSha],{encoding:"utf8",timeout:125000,maxBuffer:67108864});a.equal(p.status,0,p.stderr||"Final-image metadata collection failed");const data=JSON.parse(p.stdout);a.equal(data.unknownCount,0);a.equal(data.roleSha256,roleSha);a.equal(data.kind,"FINAL_IMAGE_METADATA_CENSUS_V1");a(Buffer.byteLength(p.stdout)<=67108864);fs.writeFileSync("/tmp/final-image-census.json",p.stdout,{flag:"wx",mode:256});console.log(JSON.stringify({stage:"combined210_final_image_census",source:data.source,roleSha256:roleSha,censusSha256:hash(Buffer.from(p.stdout)),bytes:Buffer.byteLength(p.stdout),entries:data.entries.length,unknownCount:data.unknownCount}));'
 
 FROM runtime AS production
 USER root
