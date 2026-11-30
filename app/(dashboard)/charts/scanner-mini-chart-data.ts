@@ -364,7 +364,7 @@ class MiniChartEntry {
       this.stopObserving = observeSharedChartStream(url, receive);
     } else {
       this.stream = watchMiniChartStream(this.source.streamEndpoint, this.source.generation, this.source.scope,
-        this.source.symbol, this.daily, receive);
+        this.source.symbol, false, receive);
     }
   }
 

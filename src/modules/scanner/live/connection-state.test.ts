@@ -68,10 +68,12 @@ it("does not invent ready data before any successful model", () => {
   expect(state.model).toBe(failed); expect(notice(state)).toBe(SCANNER_UNAVAILABLE_MESSAGE);
 });
 
+const activeHalts: NonNullable<ScannerReadModel["activeHalts"]> = [{
+  id: "test-halt", ticker: "TEST", market: "NASDAQ", haltTimeEt: "10:30:00",
+  reasonCode: "LUDP", reason: "Volatility pause", quoteTimeEt: null, tradeTimeEt: null,
+}];
+
 it("keeps last confirmed halts during a transient source failure and accepts a healthy empty update", () => {
-  const activeHalts: NonNullable<ScannerReadModel["activeHalts"]> = [{
-    ticker: "TEST",
-  } as NonNullable<ScannerReadModel["activeHalts"]>[number]];
   const failed = { ...good, activeHalts: [], activeHaltSourceUnavailable: true };
   let state = scannerConnection(initialScannerConnection({ ...good, activeHalts }, now), { type: "model", model: failed, now });
   expect(state.model?.activeHalts).toBe(activeHalts);
@@ -86,7 +88,6 @@ it("keeps last confirmed halts during a transient source failure and accepts a h
 });
 
 it("does not reuse halts or their outage timer across trading dates or provider contexts", () => {
-  const activeHalts = [{ ticker: "TEST" }] as NonNullable<ScannerReadModel["activeHalts"]>;
   const failed = { ...good, activeHalts: [], activeHaltSourceUnavailable: true };
   const state = scannerConnection(initialScannerConnection({ ...good, activeHalts }, now), { type: "model", model: failed, now });
   for (const changed of [{ tradingDate: "2026-11-20" }, { sourceContext: "new-context" }]) {

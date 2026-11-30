@@ -117,6 +117,7 @@ export function brokerWorkspaceScannerModel(model: ScannerReadModel, read: ReadB
       rows: model.premarketPullbacks.rows.map(row => pullback(row, read, session, now)),
     } } : {}),
     activeHalts: model.activeHalts, activeHaltSourceUnavailable: model.activeHaltSourceUnavailable,
+    marketEventsHaltCodes: model.marketEventsHaltCodes,
   };
 }
 
