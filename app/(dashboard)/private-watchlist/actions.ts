@@ -12,6 +12,11 @@ import type { MembershipActionState } from "../../admin/journal/memberships/memb
 import { PrivateWatchlistGenerationService } from "@/src/modules/watchlist/server/member-watchlists/private-watchlist-generation-service";
 import { PrivateWatchlistRuntimeClient } from "@/src/modules/watchlist/server/member-watchlists/private-watchlist-runtime-client";
 import { PrivateWatchlistListRepository } from "@/src/modules/watchlist/server/member-watchlists/private-watchlist-lists";
+import { hasPressReleaseDashboardAccess } from "@/src/modules/news/server/press-release-dashboard-access";
+import { listScannerRecentPressReleases } from "@/src/modules/news/server/scanner-recent-press-releases";
+import type { ScannerNewsItem } from "@/src/modules/scanner/live/contracts";
+import type { TraderLinkPlatformRequestIdentity } from "@/src/modules/platform/server/authentication/require-platform-request-scope";
+import type Database from "better-sqlite3";
 
 const PILOT_UNAVAILABLE: MembershipActionState = Object.freeze({
   error: "Private Watchlist is not available for this account.",
@@ -30,6 +35,68 @@ export async function loadPrivateWatchlistChoices() {
     });
   } catch (error) {
     return { status: isMembershipAccessDenied(error) ? "plan-required" : "unavailable" } as const;
+  }
+}
+
+function readCard(database: Database.Database, identity: TraderLinkPlatformRequestIdentity, listId?: string) {
+  const now = new Date();
+  const card = new PrivateWatchlistListRepository(database).readCardList(identity.scope.userId, listId, now.toISOString());
+  let news = new Map<string, readonly ScannerNewsItem[]>();
+  try {
+    if (card.rows.length && hasPressReleaseDashboardAccess(identity)) {
+      news = new Map(card.rows.map(({ symbol }) => {
+        const window = listScannerRecentPressReleases(database, symbol, now);
+        const articles = window.holidaysCovered ? window.articles.slice(0, 1) : [];
+        return [symbol, articles.map(({ id, headline, createdAt, url, typeLabel }) => ({
+          id, headline, createdAt, typeLabel,
+          url: url?.startsWith("https://traderslink.pro/news/") ? `/press-releases?article=${encodeURIComponent(id)}` : url,
+        }))];
+      }));
+    }
+  } catch { /* The selected list remains usable if News is unavailable. */ }
+  return { ...card, rows: card.rows.map(row => ({ ...row, news: news.get(row.symbol) ?? [] })) };
+}
+
+export async function loadPersonalWatchlistCard(listId?: string) {
+  const identity = await readPrivateWatchlistPilotPageIdentity();
+  if (!identity) return null;
+  return withReadonlyPlatformDatabase({}, database => readCard(database, identity, listId));
+}
+
+export async function updatePersonalWatchlistCard(form: FormData) {
+  const identity = await readPrivateWatchlistPilotPageIdentity();
+  if (!identity) return { error: PILOT_UNAVAILABLE.error, data: null };
+  const operation = form.get("operation");
+  const listId = String(form.get("listId") ?? "");
+  const symbol = String(form.get("symbol") ?? "");
+  try {
+    const selectedId = withPlatformDatabase({ mode: "runtime" }, database => {
+      const repository = new PrivateWatchlistListRepository(database);
+      const userId = identity.scope.userId;
+      const at = new Date().toISOString();
+      if (operation === "create") {
+        const created = repository.create(userId, String(form.get("name") ?? ""), at);
+        return created.id;
+      }
+      if (operation === "add") {
+        const saved = repository.saveSymbol(userId, listId, symbol, String(form.get("requestId") ?? ""), at);
+        if (saved === "list-unavailable") throw new Error("Choose an available list.");
+        if (saved === "saved-limit") throw new Error("Your saved-ticker allowance has been reached.");
+      } else if (operation === "move-up" || operation === "move-down") {
+        repository.editCardEntry(userId, listId, symbol, { move: operation === "move-up" ? -1 : 1 }, at);
+      } else if (operation === "note") {
+        repository.editCardEntry(userId, listId, symbol, { note: String(form.get("note") ?? "") }, at);
+      } else throw new Error("Invalid watchlist action.");
+      return listId;
+    });
+    revalidatePath("/private-watchlist");
+    const data = withReadonlyPlatformDatabase({}, database => readCard(database, identity, selectedId));
+    return { data, error: null };
+  } catch (error) {
+    const messages = ["Choose an available list.", "Choose an active ticker.", "Keep notes to 500 characters.",
+      "Enter a valid ticker.", "Enter a list name of 1–64 characters.", "Your saved-ticker allowance has been reached."];
+    const message = error instanceof Error && messages.includes(error.message) ? error.message : "Could not update your watchlist.";
+    return { data: null, error: message };
   }
 }
 

@@ -19,7 +19,8 @@ vi.mock("@/src/modules/platform/server/database/open-platform-database", () => (
 }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 
-import { changePrivateWatchlist, changePrivateWatchlistList, generatePrivateWatchlist, loadPrivateWatchlistChoices } from "@/app/(dashboard)/private-watchlist/actions";
+import { changePrivateWatchlist, changePrivateWatchlistList, generatePrivateWatchlist, loadPersonalWatchlistCard,
+  loadPrivateWatchlistChoices, updatePersonalWatchlistCard } from "@/app/(dashboard)/private-watchlist/actions";
 
 beforeEach(() => vi.resetAllMocks());
 
@@ -30,6 +31,8 @@ it("denies direct picker reads and all writes for a signed-in account outside th
   fields.set("symbol", "TEST");
   const state = { error: null, success: null };
   await expect(loadPrivateWatchlistChoices()).resolves.toEqual({ status: "unavailable" });
+  await expect(loadPersonalWatchlistCard("other-list")).resolves.toBeNull();
+  await expect(updatePersonalWatchlistCard(fields)).resolves.toEqual({ data: null, error: expect.any(String) });
   for (const action of [changePrivateWatchlist, changePrivateWatchlistList, generatePrivateWatchlist]) {
     await expect(action(state, fields)).resolves.toMatchObject({ error: expect.any(String), success: null });
   }
@@ -41,6 +44,8 @@ it("denies direct picker reads and all writes for a signed-in account outside th
 it("requires authentication even for a direct picker read or create-and-add action", async () => {
   mocks.identity.mockRejectedValue(new Error("Invalid or missing session"));
   await expect(loadPrivateWatchlistChoices()).rejects.toThrow("Invalid or missing session");
+  await expect(loadPersonalWatchlistCard()).rejects.toThrow("Invalid or missing session");
+  await expect(updatePersonalWatchlistCard(new FormData())).rejects.toThrow("Invalid or missing session");
   await expect(changePrivateWatchlist({ error: null, success: null }, new FormData())).rejects.toThrow("Invalid or missing session");
   expect(mocks.read).not.toHaveBeenCalled();
   expect(mocks.write).not.toHaveBeenCalled();

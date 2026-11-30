@@ -29,6 +29,33 @@ function withFixture(check: (f: ReturnType<typeof fixture>) => void) {
 const ticker = { symbol: "TEST", instrumentId: "equity:test" };
 
 describe("member Private Watchlist named lists", () => {
+  it("saves independent ticker order and notes per owned list, including after reopening SQLite", () => withFixture(f => {
+    const extra = f.repo.create(f.user, "Swings", at);
+    for (const listId of [f.user, extra.id]) {
+      for (const symbol of ["AAPL", "MSFT", "NVDA"]) {
+        f.repo.saveSymbol(f.user, listId, symbol, randomUUID(), at);
+      }
+    }
+    f.repo.editCardEntry(f.user, extra.id, "NVDA", { move: -1 }, at);
+    f.repo.editCardEntry(f.user, extra.id, "NVDA", { move: -1 }, at);
+    f.repo.editCardEntry(f.user, extra.id, "NVDA", { note: "  Wait for opening range.  " }, at);
+    expect(f.repo.readCardList(f.user, extra.id, at).rows.map(row => row.symbol)).toEqual(["NVDA", "AAPL", "MSFT"]);
+    expect(f.repo.readDisplayList(f.user, extra.id, at)?.tickers).toEqual(["NVDA", "AAPL", "MSFT"]);
+    expect(f.repo.readCardList(f.user, f.user, at).rows).toEqual([
+      { symbol: "AAPL", note: "" }, { symbol: "MSFT", note: "" }, { symbol: "NVDA", note: "" },
+    ]);
+    expect(f.repo.readCardList(f.other, extra.id, at).rows).toEqual([]);
+    expect(() => f.repo.editCardEntry(f.other, extra.id, "NVDA", { note: "foreign" }, at)).toThrow("available list");
+    expect(() => f.repo.editCardEntry(f.user, extra.id, "NVDA", { note: "x".repeat(501) }, at)).toThrow("500");
+    const reopened = new Database(f.db.serialize());
+    try {
+      const recovered = new PrivateWatchlistListRepository(reopened);
+      expect(recovered.readCardList(f.user, extra.id, at).rows[0]).toEqual({ symbol: "NVDA", note: "Wait for opening range." });
+    } finally { reopened.close(); }
+    f.repo.removeTicker(f.user, extra.id, "NVDA", at);
+    expect(() => f.repo.editCardEntry(f.user, extra.id, "NVDA", { move: 1 }, at)).toThrow("active ticker");
+    expect(f.repo.readCardList(f.user, extra.id, at).rows.map(row => row.symbol)).toEqual(["AAPL", "MSFT"]);
+  }));
   it("backfills every legacy membership without changing entries, operations, cards or allowance usage", () => {
     let before = "";
     const f = fixture((db, user) => {

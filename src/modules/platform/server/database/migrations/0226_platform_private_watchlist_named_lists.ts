@@ -27,6 +27,8 @@ CREATE TABLE platform_private_watchlist_list_tickers (
   state TEXT NOT NULL CHECK(state IN ('active','archived')),
   created_at_utc TEXT NOT NULL,
   updated_at_utc TEXT NOT NULL,
+  sort_position INTEGER CHECK(sort_position IS NULL OR sort_position >= 0),
+  note TEXT NOT NULL DEFAULT '' CHECK(length(note) <= 500),
   PRIMARY KEY(user_id,list_id,symbol),
   FOREIGN KEY(user_id,list_id) REFERENCES platform_private_watchlist_lists(user_id,list_id),
   FOREIGN KEY(user_id,symbol) REFERENCES platform_private_watchlist_entries(user_id,symbol)

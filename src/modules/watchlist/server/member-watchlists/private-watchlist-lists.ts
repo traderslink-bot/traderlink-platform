@@ -111,16 +111,51 @@ VALUES (?,?,?,?,?,?,?)`).run(id, userId, name, key, kind, at, at);
 
   entries(userId: string, listId: string, at: string) {
     if (!this.readEditableList(userId, listId, at)) throw new Error("Choose an available list.");
-    return this.database.prepare(`SELECT t.symbol,t.instrument_id,t.state,t.created_at_utc,t.updated_at_utc
-FROM platform_private_watchlist_list_tickers t WHERE t.user_id=? AND t.list_id=? ORDER BY t.updated_at_utc DESC,t.symbol`).all(userId, listId) as (Membership & { created_at_utc: string; updated_at_utc: string })[];
+    return this.database.prepare(`SELECT t.symbol,t.instrument_id,t.state,t.created_at_utc,t.updated_at_utc,t.note
+FROM platform_private_watchlist_list_tickers t WHERE t.user_id=? AND t.list_id=?
+ORDER BY t.sort_position IS NULL,t.sort_position,t.updated_at_utc DESC,t.symbol`).all(userId, listId) as (Membership & { created_at_utc: string; updated_at_utc: string; note: string })[];
   }
 
   readDisplayList(userId: string, listId: string, at: string) {
     const list = this.readEditableList(userId, listId, at);
     if (!list) return null;
     const tickers = this.database.prepare(`SELECT symbol FROM platform_private_watchlist_list_tickers
-WHERE user_id=? AND list_id=? AND state='active' ORDER BY updated_at_utc DESC,symbol`).all(userId, listId) as { symbol: string }[];
+WHERE user_id=? AND list_id=? AND state='active' ORDER BY sort_position IS NULL,sort_position,updated_at_utc DESC,symbol`).all(userId, listId) as { symbol: string }[];
     return { id: list.id, name: list.name, tickers: tickers.map(({ symbol }) => symbol) };
+  }
+
+  readCardList(userId: string, requestedId: string | undefined, at: string) {
+    return this.database.transaction(() => {
+      const lists = this.list(userId, at);
+      const selected = requestedId ? lists.find(list => list.id === requestedId) : lists[0];
+      const rows = selected ? this.entries(userId, selected.id, at)
+        .filter(entry => entry.state === "active")
+        .map(({ symbol, note }) => ({ symbol, note })) : [];
+      return { lists: lists.map(({ id, name }) => ({ id, name })), selectedId: selected?.id ?? null, rows };
+    })();
+  }
+
+  editCardEntry(userId: string, listId: string, symbol: string,
+    edit: { note: string } | { move: -1 | 1 }, at: string) {
+    const ticker = this.symbol(symbol);
+    this.database.transaction(() => {
+      const entries = this.entries(userId, listId, at).filter(entry => entry.state === "active");
+      const index = entries.findIndex(entry => entry.symbol === ticker);
+      if (index < 0) throw new Error("Choose an active ticker.");
+      if ("note" in edit) {
+        const note = edit.note.trim();
+        if (note.length > 500) throw new Error("Keep notes to 500 characters.");
+        this.database.prepare(`UPDATE platform_private_watchlist_list_tickers SET note=?
+WHERE user_id=? AND list_id=? AND symbol=?`).run(note, userId, listId, ticker);
+        return;
+      }
+      const next = index + edit.move;
+      if (next < 0 || next >= entries.length) return;
+      [entries[index], entries[next]] = [entries[next], entries[index]];
+      const update = this.database.prepare(`UPDATE platform_private_watchlist_list_tickers SET sort_position=?
+WHERE user_id=? AND list_id=? AND symbol=?`);
+      entries.forEach((entry, position) => update.run(position, userId, listId, entry.symbol));
+    }).immediate();
   }
 
   /** Standalone transaction: optional monitoring MUST run after this returns. */
