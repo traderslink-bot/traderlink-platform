@@ -11,7 +11,7 @@ import { CompanyTechnicalsPanel } from "./company-technicals-panel";
 type Company = Awaited<ReturnType<typeof readCompanySnapshot>>;
 type News = {id:string;title:string;date:string;href:string};
 const companyTabs = [
-  ["technicals", "Technicals"], ["levels", "Levels"], ["chart", "Chart"],
+  ["technicals", "Technicals"], ["ai-analysis", "AI Analysis"], ["levels", "Levels"], ["chart", "Chart"],
   ["profile", "Profile"], ["financials", "Financials"],
   ["filings", "SEC Filings"], ["news", "News"],
 ] as const;
@@ -58,12 +58,12 @@ function MetricColumns({rows}:{rows:readonly (readonly [string,ReactNode])[]}){
   </Box>;
 }
 
-export function CompanyDetails({company,news,technicalSample,levels,chart,onTabChange,deferredCompany,deferredNews,allowSupplementalReads=true,broker=false}:{
+export function CompanyDetails({company,news,technicalSample,aiAnalysis,initialTab="technicals",levels,chart,onTabChange,deferredCompany,deferredNews,allowSupplementalReads=true,broker=false}:{
   company:Pick<Company,"symbol">&Partial<Omit<Company,"symbol">>;news:News[];technicalSample?:CompanyTechnicals;
-  levels?:ReactNode;chart?:ReactNode;onTabChange?:(tab:CompanyTab)=>void;deferredCompany?:ReactNode;deferredNews?:ReactNode;
-  allowSupplementalReads?:boolean;broker?:boolean;
+  aiAnalysis?:ReactNode;levels?:ReactNode;chart?:ReactNode;onTabChange?:(tab:CompanyTab)=>void;deferredCompany?:ReactNode;deferredNews?:ReactNode;
+  allowSupplementalReads?:boolean;broker?:boolean;initialTab?:"technicals"|"ai-analysis";
 }){
-  const [tab,setTab]=useState<CompanyTab>("technicals");
+  const [tab,setTab]=useState<CompanyTab>(initialTab==="ai-analysis"&&aiAnalysis?"ai-analysis":"technicals");
   const [limit,setLimit]=useState(10);
   const profile=company.profile;
   const enriched=company.companyProfile;
@@ -122,6 +122,7 @@ export function CompanyDetails({company,news,technicalSample,levels,chart,onTabC
           variant="scrollable" scrollButtons={false} aria-label="Company details"
           sx={{minHeight:42,"& .MuiTab-root":{minHeight:42,minWidth:0,px:{xs:1.25,sm:2},textTransform:"none"}}}>
           {companyTabs.filter(([value])=>{
+            if(value==="ai-analysis")return Boolean(aiAnalysis);
             if(value==="levels")return Boolean(levels);
             if(value==="chart")return Boolean(chart);
             return true;
@@ -131,6 +132,9 @@ export function CompanyDetails({company,news,technicalSample,levels,chart,onTabC
       </>}>
       {technicals.length>0&&<MetricColumns rows={technicals}/>}
     </CompanyTechnicalsPanel>
+    {aiAnalysis&&<Box role="tabpanel" id="company-ai-analysis-panel" aria-labelledby="company-ai-analysis-tab" hidden={tab!=="ai-analysis"}>
+      {tab==="ai-analysis"&&aiAnalysis}
+    </Box>}
     <Box role="tabpanel" id="company-profile-panel" aria-labelledby="company-profile-tab" hidden={tab!=="profile"} sx={{width:"100%",maxWidth:{md:460}}}>
     {tab==="profile"&&(deferredCompany??
       <DashboardPanel title="Company profile">

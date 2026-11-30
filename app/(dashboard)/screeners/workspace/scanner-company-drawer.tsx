@@ -7,6 +7,7 @@ import type { ChartTimeframe } from "@/src/modules/scanner/alpaca/candles";
 import type { CompanyTab } from "../../ticker/[symbol]/company-details";
 import { ChartPreferencesContext, useChartPreferences } from "../../charts/use-chart-preferences";
 import { ScannerTickerDetails } from "../scanner-ticker-details";
+import { CompanyAiAnalysis } from "../../ticker/[symbol]/company-ai-analysis";
 
 const Chart = lazy(() => import("../../charts/market-chart")
   .then(module => ({ default: module.MarketChart })));
@@ -58,9 +59,9 @@ function DeferredCompanyPanel({label,failed,retry}:{label:string;failed:boolean;
   </Stack>;
 }
 
-function CompanyDrawerContent({symbol,broker}:{symbol:string;broker:boolean}){
+function CompanyDrawerContent({symbol,broker,initialTab}:{symbol:string;broker:boolean;initialTab?:"technicals"|"ai-analysis"}){
   type Details=ComponentProps<typeof CompanyDetails>;
-  type DetailsResponse=Pick<Details,"company"|"technicalSample">&{scannerMember:boolean};
+  type DetailsResponse=Pick<Details,"company"|"technicalSample">&{scannerMember:boolean;companyAnalysisAllowed?:boolean};
   const overview=useCompanyDrawerRead<DetailsResponse>(symbol,"overview",true);
   const company=useCompanyDrawerRead<DetailsResponse>(symbol,"company");
   const news=useCompanyDrawerRead<Pick<Details,"news">>(symbol,"news");
@@ -73,12 +74,14 @@ function CompanyDrawerContent({symbol,broker}:{symbol:string;broker:boolean}){
   const details=company.data??overview.data;
   if(overview.denied&&!details)return <Box role="status">Company details unavailable.</Box>;
   const pendingOverview=<DeferredCompanyPanel label="Company details" failed={overview.data===null} retry={overview.load}/>;
+  if(initialTab==="ai-analysis"&&!overview.data)return pendingOverview;
+  const aiAnalysis=overview.data?.companyAnalysisAllowed===true?<CompanyAiAnalysis symbol={symbol}/>:undefined;
   return <Suspense fallback={<Stack spacing={1}>
     <Typography component="h1" variant="h4" color="warning.main">{symbol}</Typography>
     <Typography role="status" color="text.secondary">Loading technicals…</Typography>
   </Stack>}>
     <CompanyDetails company={details?.company??{symbol}} broker={broker} technicalSample={broker?undefined:details?.technicalSample} news={news.data?.news??[]}
-      allowSupplementalReads={Boolean(details)}
+      allowSupplementalReads={Boolean(details)} initialTab={initialTab} aiAnalysis={aiAnalysis}
       onTabChange={openTab}
       deferredCompany={!company.data?<DeferredCompanyPanel label="Company details" failed={company.data===null} retry={company.load}/>:undefined}
       deferredNews={!news.data?<DeferredCompanyPanel label="News" failed={news.data===null} retry={news.load}/>:undefined}
@@ -87,14 +90,14 @@ function CompanyDrawerContent({symbol,broker}:{symbol:string;broker:boolean}){
   </Suspense>;
 }
 
-export function ScannerCompanyDrawer({symbol,onClose,broker=false}:{symbol:string|null;onClose:()=>void;broker?:boolean}){
+export function ScannerCompanyDrawer({symbol,onClose,broker=false,initialTab}:{symbol:string|null;onClose:()=>void;broker?:boolean;initialTab?:"technicals"|"ai-analysis"}){
   return <Drawer anchor="right" open={Boolean(symbol)} onClose={onClose}
     slotProps={{paper:{role:"dialog","aria-modal":true,"aria-label":"Company Details",sx:{width:{xs:"100%",md:900},maxWidth:"100vw",borderRadius:0}}}}>
     {symbol&&<Box sx={{p:{xs:1.5,md:2},minWidth:0}}>
       <Stack direction="row" sx={{justifyContent:"flex-end",alignItems:"center",gap:1}}>
         <IconButton aria-label="Close Company Details" onClick={onClose}><CloseRoundedIcon/></IconButton>
       </Stack>
-      <CompanyDrawerContent key={symbol} symbol={symbol} broker={broker}/>
+      <CompanyDrawerContent key={symbol} symbol={symbol} broker={broker} initialTab={initialTab}/>
     </Box>}
   </Drawer>;
 }
