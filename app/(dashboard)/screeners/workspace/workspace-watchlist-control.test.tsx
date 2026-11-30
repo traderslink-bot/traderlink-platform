@@ -31,7 +31,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
 }));
 vi.mock("@/app/dashboard-template", () => ({
-  DashboardPage: ({ children }: { children: ReactNode }) => <main>{children}</main>,
+  DashboardPage: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("../../charts/workspace-broker-chart-context", () => ({
   WorkspaceBrokerChartProvider: ({ children }: { children: ReactNode }) => children,

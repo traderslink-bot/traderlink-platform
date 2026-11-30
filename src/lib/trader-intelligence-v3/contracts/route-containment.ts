@@ -133,6 +133,7 @@ const LOCAL_PAGE_MODULES = [
 
 // Individually reviewed combined-feature routes; explicit paths, never a prefix waiver.
 const REVIEWED_COMBINED_PAGE_ROUTES = [
+  ["app/(dashboard)/company-details/[symbol]/page.tsx", "Platform page identity, Charts or shared Workspace access, validated symbol; AI tab additionally requires the independent exact two-account Company Analysis gate."],
   ["app/(dashboard)/admin/communities/page.tsx", "Redirect only to /admin/journal/communities; no data access here; destination requires current Core admin scope."],
   ["app/(dashboard)/communities/[communitySlug]/alert/[...feed]/page.tsx", "CommunityBrandedFeedPage: two-account review identity, fresh Community request access, active community membership and scoped destination resolution."],
   ["app/(dashboard)/communities/[communitySlug]/alert/page.tsx", "CommunityDestinationHubPage delegates to guarded publishing loader/current membership before scoped destination hub read."],
@@ -157,6 +158,7 @@ const REVIEWED_COMBINED_PAGE_ROUTES = [
   ["app/(dashboard)/partner-channels/page.tsx", "Two-account Community review identity before private catalog and qualified subscriber runtime reads."],
 ] as const;
 const REVIEWED_COMBINED_API_ROUTES = [
+  ["app/api/company-details/[symbol]/analysis/route.ts", ["GET", "POST", "PATCH"], "owner_mutation", "Company Analysis", "Platform request identity and independent exact two-account Company Analysis gate before reads; validated symbol and same-origin mutation security with bounded body before enqueue/preferences writes."],
   ["app/api/partner-channels/communities/[communityId]/inspection-contact/route.ts", ["GET"], "owner_read", "Paid Channels", "Exact imported original owner-review gate; normal native Community owner and live designated human grant/link before metadata, unchanged original session/owner/target/config rechecked after await. No inspection or permission grant."],
   ["app/api/admin/journal/partner-channels/[communityId]/resources/route.ts", ["GET"], "owner_read", "Paid Channels", "Exact imported original owner-review gate; actual Journal operator/Main owner and selected mapping revision before bounded configured-pair metadata, original request/authority/config rechecked after await. Existing approveMapping independently verifies pair."],
   ["app/api/communities/[communitySlug]/coaching/reviews/[reviewId]/trades/[roundTripId]/route.ts", ["GET"], "owner_read", "Community Coaching", "Platform request identity and fresh Community request access before readonly lookup of this coach's accepted, noncancelled review in the exact community; Journal reader rechecks current relationship, capability, participant, account and field-level sharing for both card and Details reads."],
