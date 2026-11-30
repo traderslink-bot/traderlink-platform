@@ -48,7 +48,7 @@ export async function runSelectedCommunityDeliveryCommand(input: SelectedCommuni
     || env.NODE_ENV !== "production" || env.RAILWAY_GIT_COMMIT_SHA !== input.runtime.commitSha
     || !/^[a-f0-9]{40}$/u.test(input.runtime.commitSha) || !input.runtime.deploymentId
     || env.RAILWAY_DEPLOYMENT_ID !== input.runtime.deploymentId
-    || input.runtime.profileRef !== "community_account_erasure_210_v1" || input.runtime.profileGeneration !== 1
+    || input.runtime.profileRef !== "community_account_erasure_213_v1" || input.runtime.profileGeneration !== 1
     || [input.runtime.schemaSha256,input.runtime.ledgerSha256,input.runtime.profileCatalogSha256].some(value => !hex.test(value))
     || input.runtime.profileCatalogSha256 !== env.PARTNER_ALERT_ERASURE_PROFILE_CATALOG_SHA256
     || !Number.isFinite(issued) || !Number.isFinite(expiry) || issued > start || expiry <= start || expiry - issued > 300000

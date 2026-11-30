@@ -1,0 +1,37 @@
+{
+  "kind": "PLATFORM_213_ERASURE_SCOPE_REVIEW_V1",
+  "sourceCommit": "aa2a4426675c431b1e73f27d8d034a0ea1edfc0d",
+  "predecessorCount": 211,
+  "targetCount": 213,
+  "predecessorSchemaSha256": "e2b148f268e6ca409263612d1bc3b3457955db2e6ef07c390c3ba8a45e063016",
+  "targetSchemaSha256": "f33725372503b7104b3b0ccc6094f2066953ad237690177bcad5e5dc1b102ff9",
+  "migrations": [
+    {
+      "migrationId": "0232_platform_member_ai_analysis",
+      "executionOrder": 311,
+      "checksumSha256": "aa7380a785058fe3ac26c8ee5e26e999761eb03dad94d85da74467cc0ed9b6e0"
+    },
+    {
+      "migrationId": "0226_platform_private_watchlist_named_lists",
+      "executionOrder": 312,
+      "checksumSha256": "ec4422e3411dccfacc10a94b481833e779d441a7b51750be5b4838c6be9b20a5"
+    }
+  ],
+  "memberOwnedTables": [
+    { "table": "platform_member_analysis_requests", "ownerColumns": ["user_id", "workspace_id"], "disposition": "deleted with member/workspace erasure; job FK cascades when a shared job is removed" },
+    { "table": "platform_member_analysis_preferences", "ownerColumns": ["user_id", "workspace_id"], "disposition": "deleted with member/workspace erasure by declared CASCADE and closure capture" },
+    { "table": "platform_member_analysis_jobs", "ownerColumns": [], "disposition": "shared symbol/activation result; removed only through request/job dependency rules, never attributed to one member" },
+    { "table": "platform_private_watchlist_lists", "ownerColumns": ["user_id"], "disposition": "member root; closure deletion includes all five dependent named-list tables" },
+    { "table": "platform_private_watchlist_list_tickers", "ownerColumns": ["user_id"], "disposition": "member data deleted before its list and legacy entry parents" },
+    { "table": "platform_private_watchlist_list_preferences", "ownerColumns": ["user_id"], "disposition": "member preference deleted before its list parent" },
+    { "table": "platform_private_watchlist_list_saves", "ownerColumns": ["user_id"], "disposition": "member idempotency receipt deleted with its ticker membership" },
+    { "table": "platform_private_watchlist_list_events", "ownerColumns": ["user_id"], "disposition": "member event history deleted before its list parent" }
+  ],
+  "qualification": {
+    "method": "fresh synthetic full-manifest migration plus exact account-erasure closure and foreign-key verification",
+    "expectedOriginalTablesRemoved": 7,
+    "expectedSharedJobRetainedWhenReferencedByAnotherMember": true,
+    "old211CatalogRelabeled": false,
+    "hostedEffects": false
+  }
+}
