@@ -3,7 +3,6 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { DashboardPage, DashboardPanel, DashboardUnavailableState } from "../../dashboard-template";
-import { MembershipForm } from "../../admin/journal/memberships/membership-form";
 import Alert from "@mui/material/Alert";
 import { PrivateListForm, PrivateListSelector } from "./private-list-controls";
 import { PrivateWatchlistListRepository, type PrivateSavedList } from "@/src/modules/watchlist/server/member-watchlists/private-watchlist-lists";

@@ -29,7 +29,7 @@ See [Community Watchlists Plan](community-watchlists-plan.md) and [Community Wat
 
 ## Integration and release checkpoint
 
-Local source is based on `b52c123a`. Draft migration `0226_platform_private_watchlist_named_lists` uses the existing reservation at execution order 305 in that lane. Current released source includes News migration `0227_news_article_ingestion_memberships` at order 306. The Release Coordinator must allocate an append-only execution position against the installed ledger and qualify the five new member-owned tables against current account-erasure admission before selecting this draft for release. Preserve existing migration identities, applied ledger and data.
+The production composition keeps migration identity `0226_platform_private_watchlist_named_lists` and assigns append-only execution order 312, after the installed News migration at 306 and Company Details AI Analysis at 311. Preserve the applied ledger and existing data, and qualify the five new member-owned tables against account-erasure admission before activation.
 
 This branch retains the released two-account pilot in the page, actions and navigation. Release qualification must check both pilot identities along with ordinary and signed-out denial, and independently prove the eventual standalone member path with a real isolated paid account that has no Discord or Community membership before expanding access. Exercise the picker and management page in both themes, on desktop and mobile, and complete the Alerts capacity/removal walkthrough. A migration fixture or component check is not browser or hosted acceptance.
 

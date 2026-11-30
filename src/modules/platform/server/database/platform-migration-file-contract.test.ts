@@ -22,7 +22,7 @@ describe("static platform migration file contract", () => {
       ["0186_daily_trade_analyzer_alpaca_cache", 223],
       ["0187_journal_chart_entries", 224],
     ]);
-    expect(platformMigrationFileEntries.slice(-3).map(({ migration }) => [
+    expect(platformMigrationFileEntries.slice(-4).map(({ migration }) => [
       migration.migrationId,
       migration.executionOrder,
     ])).toEqual([
