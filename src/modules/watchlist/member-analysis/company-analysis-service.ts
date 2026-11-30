@@ -5,21 +5,9 @@ import { CompanyAnalysisRepository, type AnalysisRecipient } from "./company-ana
 import type { CompanyAnalysisSnapshot } from "./company-analysis-contract";
 import { companyAnalysisBoundaries, crossedCompanyAnalysisBoundaries } from "./company-analysis-boundaries";
 import { canNotifyWatchlistTicker } from "../server/access/watchlist-plan-policy";
-import { isConfiguredMarketReviewUser } from "@/src/modules/market-data/server/market-tools-dashboard-access";
+import { companyAnalysisOwner } from "./company-analysis-access";
 
 export const companyAnalysisActivation = "company";
-export function companyAnalysisOwner(db: Database.Database, who: AnalysisRecipient): boolean {
-  return (
-    isConfiguredMarketReviewUser(who.userId) &&
-    !!db
-      .prepare(
-        `SELECT 1 FROM platform_workspace_memberships m JOIN platform_users u ON m.user_id=u.user_id
-    JOIN platform_workspaces w ON m.workspace_id=w.workspace_id WHERE m.user_id=? AND m.workspace_id=?
-    AND m.status='active' AND u.status='active' AND w.status='active'`,
-      )
-      .get(who.userId, who.workspaceId)
-  );
-}
 
 export function companyAnalysisSnapshot(
   db: Database.Database,
@@ -27,11 +15,19 @@ export function companyAnalysisSnapshot(
   symbol: string,
   projected: LiveWatchlistSymbolState | null,
 ): CompanyAnalysisSnapshot {
-  const own = companyAnalysisOwner(db, who);
+  if (!companyAnalysisOwner(db, who)) {
+    return {
+      symbol,
+      analysis: null,
+      job: null,
+      preferences: { aboveFarthestTarget: false, belowLowestPullback: false },
+      capabilities: { read: false, request: false, aboveFarthestTarget: false, belowLowestPullback: false },
+    };
+  }
   const repo = new CompanyAnalysisRepository(db),
     key = { ...who, symbol, activation: companyAnalysisActivation };
-  const job = own ? repo.latest(key) : undefined,
-    last = own ? repo.latest(key, true) : undefined;
+  const job = repo.latest(key),
+    last = repo.latest(key, true);
   const personal = last?.result_json ? parseTradersLinkAiRead(last.result_json) : null;
   const shown =
     projected?.tradersLinkAiReadCardVisible !== false && projected?.membershipAnalysisAllowed !== false;
@@ -74,13 +70,13 @@ export function companyAnalysisSnapshot(
             premium: projected.membershipAnalysisAllowed !== false,
           }
         : null;
-  const prefs = own ? repo.preferences(key) : undefined;
+  const prefs = repo.preferences(key);
   return {
     symbol,
     analysis,
     job: job ? { id: job.id, status: job.status } : null,
     preferences: { aboveFarthestTarget: !!prefs?.above, belowLowestPullback: !!prefs?.below },
-    capabilities: { read: !!analysis || own, request: own, aboveFarthestTarget: own, belowLowestPullback: own },
+    capabilities: { read: true, request: true, aboveFarthestTarget: true, belowLowestPullback: true },
   };
 }
 

@@ -4,13 +4,26 @@ import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
+import { GET as companyOverview } from "@/app/api/company/details/route";
 import { GET, PATCH, POST } from "@/app/api/company-details/[symbol]/analysis/route";
 import { openPristinePlatformTestDatabase } from "@/src/test/pristine-platform-test-database";
 import { removePlatformDatabaseTestFixture } from "@/src/test/platform-database-fixture";
 import { PlatformDiscordSignInService } from "@/src/modules/platform/server/authentication/platform-discord-sign-in-service";
 import { platformAuthCookieName } from "@/src/modules/platform/server/authentication/platform-auth-cookies";
 import { TRADERLINK_PLATFORM_SESSION_COOKIE } from "@/src/modules/platform/server/authentication/platform-session-service";
+import { COMPANY_ANALYSIS_OWNER_USER_IDS } from "../company-analysis-access";
+import { hasChartsDashboardAccess } from "@/src/modules/market-data/server/chart-dashboard-access";
+import { requireTraderLinkPlatformRequestIdentity } from "@/src/modules/platform/server/authentication/require-platform-request-scope";
 import { JOURNAL_MUTATION_REQUEST_HEADER } from "@/src/modules/platform/contracts/journal-request-security";
+
+vi.mock("@/src/modules/company/server/company-market-data", () => ({
+  companyUniverseEntry: async () => ({ symbol: "OFFL" }),
+  hasCompanyMarketSymbol: async () => true,
+}));
+vi.mock("@/src/modules/company/server/company-snapshot", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/src/modules/company/server/company-snapshot")>(),
+  readCompanySnapshot: async () => ({ symbol: "OFFL" }),
+}));
 
 const origin = "https://company.example",
   ctx = { params: Promise.resolve({ symbol: "offl" }) };
@@ -40,12 +53,12 @@ it("queues an authenticated off-list request, recovers it on reload, and indepen
     vi.stubEnv("DISCORD_GUILD_ID", "100000000000000000");
     vi.stubEnv("TRADERSLINK_PREMIUM_DISCORD_ROLE_ID", "200000000000000000");
     const db = openPristinePlatformTestDatabase({ mode: "initializer", databasePath });
-    let token: string;
+    let token: string, secondToken: string, ordinaryToken: string, ownerIds: string;
     try {
       const signIn = new PlatformDiscordSignInService(db);
-      const owner = signIn.signIn(
+      const createAccount = (authSubject: string) => signIn.signIn(
         {
-          authSubject: "300000000000000001",
+          authSubject,
           username: "Synthetic",
           globalDisplayName: "Synthetic",
           avatarHash: null,
@@ -56,13 +69,41 @@ it("queues an authenticated off-list request, recovers it on reload, and indepen
         },
         { deferDemoActivation: true },
       );
+      const [owner, secondOwner, ordinary] = ["300000000000000001", "300000000000000002", "300000000000000003"].map(createAccount);
       token = owner.session.token;
-      vi.stubEnv("TRADERLINK_MARKET_TOOLS_REVIEW_USER_IDS", owner.userId + "," + randomUUID());
+      secondToken = secondOwner.session.token;
+      ordinaryToken = ordinary.session.token;
+      ownerIds = [owner.userId, secondOwner.userId].join(",");
+      vi.stubEnv(COMPANY_ANALYSIS_OWNER_USER_IDS, ownerIds);
+      vi.stubEnv("TRADERLINK_MARKET_TOOLS_REVIEW_USER_IDS", [ordinary.userId, randomUUID()].join(","));
     } finally {
       db.close();
     }
     expect((await GET(request("GET", "absent"), ctx)).status).toBe(401);
     const input = { requestId: randomUUID() };
+    const ordinaryRead = request("GET", ordinaryToken);
+    expect(hasChartsDashboardAccess(requireTraderLinkPlatformRequestIdentity(ordinaryRead.headers))).toBe(true);
+    const overview = await companyOverview(new Request(origin + "/api/company/details?symbol=OFFL&view=overview", {
+      headers: ordinaryRead.headers,
+    }));
+    expect(overview.status).toBe(200);
+    expect(await overview.json()).toMatchObject({ companyAnalysisAllowed: false });
+    expect((await GET(ordinaryRead, ctx)).status).toBe(404);
+    expect((await POST(request("POST", ordinaryToken, input), ctx)).status).toBe(404);
+    expect((await PATCH(request("PATCH", ordinaryToken, { aboveFarthestTarget: true }), ctx)).status).toBe(404);
+    for (const ownerToken of [token, secondToken]) {
+      const response = await GET(request("GET", ownerToken), ctx);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ capabilities: { read: true, request: true } });
+    }
+    vi.stubEnv("TRADERLINK_MARKET_TOOLS_REVIEW_USER_IDS", ownerIds);
+    for (const ownerToken of [token, secondToken]) {
+      const overview = await companyOverview(new Request(origin + "/api/company/details?symbol=OFFL&view=overview", {
+        headers: request("GET", ownerToken).headers,
+      }));
+      expect(overview.status).toBe(200);
+      expect(await overview.json()).toMatchObject({ companyAnalysisAllowed: true });
+    }
     expect((await POST(request("POST", token, input, false), ctx)).status).toBe(403);
     expect((await POST(request("POST", token, { ...input, userId: "spoof" }), ctx)).status).toBe(400);
     const a = await POST(request("POST", token, input), ctx);

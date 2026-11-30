@@ -5,7 +5,7 @@ import type { WorkspaceRole } from "@/src/modules/platform/contracts/workspace-a
 import { withPlatformWorkerDatabase } from "@/src/modules/platform/server/database/open-platform-database";
 import { requestWatchlistRuntimeRaw } from "../server/runtime/watchlist-runtime-admin-client";
 import { CompanyAnalysisRepository, type MemberAnalysisJob } from "./company-analysis-repository";
-import { companyAnalysisOwner } from "./company-analysis-service";
+import { companyAnalysisOwner } from "./company-analysis-access";
 import { companyAnalysisDestination } from "./company-analysis-contract";
 
 type RemoteState = { boot: string; status: "unknown" | "running" | "failed" | "succeeded"; read?: unknown };

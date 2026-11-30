@@ -1,3 +1,4 @@
+import { canAccessCompanyAnalysis } from "@/src/modules/watchlist/member-analysis/company-analysis-access";
 import { browserDataRead } from "@/src/modules/market-data/server/browser-data-errors";
 import { requireTraderLinkPlatformRequestIdentity } from "@/src/modules/platform/server/authentication/require-platform-request-scope";
 import { withReadonlyPlatformDatabase } from "@/src/modules/platform/server/database/open-readonly-platform-database";
@@ -29,7 +30,7 @@ async function readGET(request:Request){
   const company=await readCompanySnapshot(symbol,view==="overview"?"overview":"full",!entry);
   if(!entry&&!company.cik&&!company.profile&&!company.companyProfile&&!await hasCompanyMarketSymbol(symbol))return reply({},404);
   const technicalSample=local&&!process.env.TRADERLINK_ALPACA_GATEWAY_URL?companyTechnicalSample(symbol):undefined;
-  const details={company,technicalSample,scannerMember:Boolean(entry)};
+  const details={company,technicalSample,scannerMember:Boolean(entry),companyAnalysisAllowed:canAccessCompanyAnalysis(identity.scope)};
   return reply(view==="company"||view==="overview"?details:{...details,news:readNews()});
 }
 

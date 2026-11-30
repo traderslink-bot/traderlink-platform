@@ -5,11 +5,11 @@ import { openPristinePlatformTestDatabase } from "@/src/test/pristine-platform-t
 import { PlatformDiscordSignInService } from "@/src/modules/platform/server/authentication/platform-discord-sign-in-service";
 import { CompanyAnalysisRepository } from "../company-analysis-repository";
 import {
-  companyAnalysisOwner,
   companyAnalysisSnapshot,
   observeCompanyAnalysisPrice,
 } from "../company-analysis-service";
 import { runCompanyAnalysisJob } from "../company-analysis-worker";
+import { companyAnalysisOwner, COMPANY_ANALYSIS_OWNER_USER_IDS } from "../company-analysis-access";
 import { companyAnalysisBoundaries } from "../company-analysis-boundaries";
 import { parseTradersLinkAiRead } from "@/src/lib/live-watchlist/traderslink-ai-read";
 import { watchlistDetailProjection } from "@/src/lib/live-watchlist/watchlist-member-projection";
@@ -34,7 +34,7 @@ const session = (n: number) =>
   );
 function seed() {
   const [one, two, other] = [1, 2, 3].map(session);
-  vi.stubEnv("TRADERLINK_MARKET_TOOLS_REVIEW_USER_IDS", [one.userId, two.userId].join(","));
+  vi.stubEnv(COMPANY_ANALYSIS_OWNER_USER_IDS, [one.userId, two.userId].join(","));
   return { one, two, other };
 }
 const listing = { symbol: "TGHL", activation: "company" };
@@ -57,7 +57,7 @@ it("limits spending to the exact active two-account pilot, independent of identi
     });
   expect(companyAnalysisOwner(db, other)).toBe(false);
   expect(companyAnalysisOwner(db, { ...one, workspaceId: other.workspaceId })).toBe(false);
-  vi.stubEnv("TRADERLINK_MARKET_TOOLS_REVIEW_USER_IDS", [one.userId, two.userId, other.userId].join(","));
+  vi.stubEnv(COMPANY_ANALYSIS_OWNER_USER_IDS, [one.userId, two.userId, other.userId].join(","));
   expect(companyAnalysisOwner(db, one)).toBe(false);
 });
 it("coalesces concurrent owners, reconnects after lost acknowledgement and delivers exactly one in-app receipt to each", async () => {
@@ -104,7 +104,7 @@ it("fails without resubmission after an uncertain Runtime restart or revocation"
   for (const mode of ["restart", "revoke"]) {
     const job = repo.enqueue(who, randomUUID(), Date.now());
     await runCompanyAnalysisJob(inDb, async () => ({ boot: "a", status: "unknown" }));
-    if (mode === "revoke") vi.stubEnv("TRADERLINK_MARKET_TOOLS_REVIEW_USER_IDS", "");
+    if (mode === "revoke") vi.stubEnv(COMPANY_ANALYSIS_OWNER_USER_IDS, "");
     const next = vi.fn(async () => ({ boot: "b", status: "unknown" as const }));
     await runCompanyAnalysisJob(inDb, next);
     expect(next).toHaveBeenCalledTimes(mode === "restart" ? 1 : 0);
@@ -113,7 +113,7 @@ it("fails without resubmission after an uncertain Runtime restart or revocation"
   }
 });
 it("keeps official Premium preview redacted on Company Details", () => {
-  const { other } = seed();
+  const { one, other } = seed();
   const state = {
     symbol: "TGHL",
     cards: {
@@ -127,9 +127,12 @@ it("keeps official Premium preview redacted on Company Details", () => {
     },
   } as LiveWatchlistSymbolState;
   const projected = watchlistDetailProjection(state, true, false, false);
-  const snapshot = companyAnalysisSnapshot(db, other, "TGHL", projected);
+  const snapshot = companyAnalysisSnapshot(db, one, "TGHL", projected);
+  expect(companyAnalysisSnapshot(db, other, "TGHL", projected)).toMatchObject({
+    analysis: null, capabilities: { read: false, request: false },
+  });
   expect(snapshot.analysis?.kind).toBe("preview");
-  expect(snapshot.capabilities.request).toBe(false);
+  expect(snapshot.capabilities.request).toBe(true);
   expect(snapshot.analysis).not.toHaveProperty("card");
   expect(snapshot.analysis).not.toHaveProperty("read");
 });

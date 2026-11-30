@@ -3,7 +3,8 @@ import type { LiveWatchlistSymbolState } from "@/src/lib/live-watchlist/live-wat
 import { AlpacaRuntimeLivePriceProvider } from "@/src/modules/scanner/alpaca/runtime-providers";
 import { isErasureWorkerRunning } from "@/src/modules/platform/server/privacy/platform-erasure-worker-supervisor";
 import { withPlatformWorkerDatabase } from "@/src/modules/platform/server/database/open-platform-database";
-import { companyAnalysisOwner, observeCompanyAnalysisPrice } from "./company-analysis-service";
+import { companyAnalysisOwner } from "./company-analysis-access";
+import { observeCompanyAnalysisPrice } from "./company-analysis-service";
 import { runCompanyAnalysisJob } from "./company-analysis-worker";
 
 export function subscribedCompanySymbols(db: Database.Database): string[] {

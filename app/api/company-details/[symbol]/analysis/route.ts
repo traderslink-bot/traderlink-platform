@@ -1,8 +1,7 @@
 import { requireTraderLinkPlatformRequestIdentity } from "@/src/modules/platform/server/authentication/require-platform-request-scope";
 import { requireJournalMutationRequest } from "@/src/modules/platform/server/authentication/journal-mutation-request-security";
 import { withPlatformDatabase } from "@/src/modules/platform/server/database/open-platform-database";
-import { hasChartsDashboardAccess } from "@/src/modules/market-data/server/chart-dashboard-access";
-import { hasMarketToolsDashboardReadAccess } from "@/src/modules/market-data/server/market-tools-dashboard-access";
+import { canAccessCompanyAnalysis } from "@/src/modules/watchlist/member-analysis/company-analysis-access";
 import { companySymbol } from "@/src/modules/company/server/company-snapshot";
 import { CompanyAnalysisRepository } from "@/src/modules/watchlist/member-analysis/company-analysis-repository";
 import { companyAnalysisBoundaries } from "@/src/modules/watchlist/member-analysis/company-analysis-boundaries";
@@ -35,7 +34,7 @@ async function handler(request: Request, ctx: Context) {
   } catch {
     return reply({ error: "Sign in required." }, 401);
   }
-  if (!hasChartsDashboardAccess(identity) && !hasMarketToolsDashboardReadAccess(identity))
+  if (!canAccessCompanyAnalysis(identity.scope))
     return reply({}, 404);
   const symbol = companySymbol((await ctx.params).symbol);
   if (!symbol) return reply({}, 404);
@@ -86,8 +85,8 @@ async function handler(request: Request, ctx: Context) {
         const repo = new CompanyAnalysisRepository(db);
         const snapshot = () => companyAnalysisSnapshot(db, who, symbol, projected);
         const current = snapshot();
+        if (!current.capabilities.read) return reply({}, 404);
         if (!mutation) return reply(current);
-        if (!current.capabilities.request) return reply({}, 403);
         if (request.method === "POST") {
           if (
             typeof body.requestId !== "string" ||
