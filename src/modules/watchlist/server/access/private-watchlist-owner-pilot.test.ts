@@ -51,18 +51,30 @@ describe("Private Watchlist owner pilot", () => {
     expect(hasWatchlistDashboardNavigationAccessInDatabase(database, identity(admitted[0].userId), environment)).toBe(false);
   });
 
-  it("gates the page and both mutations after authentication but before watchlist reads or writes", () => {
+  it("gates the page, picker read and all mutations after authentication but before watchlist reads or writes", () => {
     const page = readFileSync(resolve(process.cwd(), "app/(dashboard)/private-watchlist/page.tsx"), "utf8");
     const actions = readFileSync(resolve(process.cwd(), "app/(dashboard)/private-watchlist/actions.ts"), "utf8");
     const pageBody = page.slice(page.indexOf("export default async function PrivateWatchlistPage"));
-    const actionBody = actions.slice(actions.indexOf("export async function generatePrivateWatchlist"));
     expect(pageBody).toContain("const identity = await readPrivateWatchlistPilotPageIdentity()");
     expect(pageBody).toContain("if (!identity) notFound()");
     expect(pageBody.indexOf("readPrivateWatchlistPilotPageIdentity()"))
       .toBeLessThan(pageBody.indexOf("withReadonlyPlatformDatabase"));
-    expect(actionBody.match(/if \(!identity\) return PILOT_UNAVAILABLE;/gu)).toHaveLength(2);
-    expect(actionBody.indexOf("readPrivateWatchlistPilotPageIdentity()"))
-      .toBeLessThan(actionBody.indexOf("withPlatformDatabase({ mode: \"runtime\" }"));
+    const readsAndWrites = [
+      ["loadPrivateWatchlistChoices", "withReadonlyPlatformDatabase", 'if (!identity) return { status: "unavailable" }'],
+      ...["generatePrivateWatchlist", "changePrivateWatchlist", "changePrivateWatchlistList"]
+        .map(name => [name, "withPlatformDatabase", "if (!identity) return PILOT_UNAVAILABLE;"]),
+    ];
+    for (const [name, operation, denial] of readsAndWrites) {
+      const start = actions.indexOf(`export async function ${name}(`);
+      expect(start, name).toBeGreaterThanOrEqual(0);
+      const end = actions.indexOf("export async function", start + 1);
+      const body = actions.slice(start, end === -1 ? undefined : end);
+      const authentication = body.indexOf("await readPrivateWatchlistPilotPageIdentity()");
+      const denialCheck = body.indexOf(denial);
+      expect(authentication, name).toBeGreaterThanOrEqual(0);
+      expect(denialCheck, name).toBeGreaterThan(authentication);
+      expect(body.indexOf(operation), name).toBeGreaterThan(denialCheck);
+    }
   });
 
   it("hides Private Watchlist navigation outside the same gate", () => {

@@ -14,7 +14,7 @@ import { CLOSED_SCAN_MESSAGE, isDirectionalPriceMove, isEventScanMetric, isScanS
 import { scannerScrollStyles, scannerStickyTickerSx } from "@/src/modules/scanner/live/scroll-styles";
 import { SCANNER_SECURITY_TYPES, scannerSecurityType } from "@/src/modules/scanner/live/security-types";
 import { SCANNER_SESSION_VOLUME_COLUMNS } from "@/src/modules/scanner/live/volume";
-import { SCAN_BASE_RESULT_COLUMNS, scanResultColumnLabel, selectedScanResultColumns } from "@/src/modules/scanner/custom/result-columns";
+import { SCAN_BASE_RESULT_COLUMNS, mainScanColumnReading, scanResultColumnLabel, selectedScanResultColumns, type MainScanResultColumn } from "@/src/modules/scanner/custom/result-columns";
 import { ScannerRowNews } from "../screeners/scanner-news-drawer-context";
 import { ScannerCountryFlag } from "../screeners/scanner-country-flag";
 import { scannerPrice } from "../screeners/scanner-price";
@@ -47,10 +47,11 @@ function format(metric: ScanMetric, value: number | null, cross=false) {
     ? "$" + compactNumber.format(value) : scannerPrice(value);
   return compactNumber.format(value);
 }
-export function CustomScanResults({ definition, result, error, page, onPage, onChart, onTicker, onEditFilters, addToWatchlist, mode = "table", match, inlineStudies, cardChart = "off" }: {
+export function CustomScanResults({ definition, result, error, page, onPage, onChart, onTicker, onEditFilters, addToWatchlist, mode = "table", match, inlineStudies, cardChart = "off", standalone = false }: {
   definition: ScanDefinition; result?: ScanResult; error:string; page?:number; onPage?:(page:number)=>void;
   onChart:(target:ScannerChartTarget)=>void; onTicker?:(symbol:string)=>void; onEditFilters?:() => void; mode?:"table" | "cards" | "two-rows" | "chart";
   cardChart?: "off" | "above" | "below";
+  standalone?: boolean;
   addToWatchlist?: (form: FormData) => Promise<{ error: string | null; success: string | null }>;
   inlineStudies?: (row:ScanResultRow) => ReactNode;
   match?: { reference: string | undefined; onOpen: (reference: string) => void; content: (row: ScanResultRow, reference: string) => ReactNode };
@@ -63,8 +64,8 @@ export function CustomScanResults({ definition, result, error, page, onPage, onC
   const watchlistRequests = useRef(new Map<string, string>());
   const [columnAnchor, setColumnAnchor] = useState<HTMLButtonElement>();
   const [columnOverrides, setColumnOverrides] = useState<Record<string, boolean>>({});
-  const allExtras = selectedScanResultColumns(definition);
-  const extraVisible = ([key, field]: typeof allExtras[number]) => columnOverrides[key] ?? field.metric !== "volume";
+  const allExtras = selectedScanResultColumns(definition, standalone);
+  const extraVisible = ([key, field]: typeof allExtras[number]) => columnOverrides[key] ?? (standalone || field.metric !== "volume");
   const extras = allExtras.filter(extraVisible);
   const rules = scanRules(definition);
   if (result?.status === "closed") return <Alert severity="info">{CLOSED_SCAN_MESSAGE}</Alert>;
@@ -91,12 +92,12 @@ export function CustomScanResults({ definition, result, error, page, onPage, onC
   const openChart = (row:ScanResultRow) => <IconButton size="small" aria-label={"Open " + row.symbol + " chart"} title="Open chart" onClick={()=>onChart({...row,showDetails:true})}
       sx={{color:"success.main",minWidth:36,minHeight:36}}><CandlestickChartOutlined fontSize="small"/></IconButton>
   const inlineChartAction = (row: ScanResultRow) => <IconButton size="small"
-    title="Expand chart in results" aria-label={"Show " + row.symbol + " chart in results"}
+    title={expandedCharts.has(row.symbol) ? "Collapse chart in results" : "Expand chart in results"} aria-label={(expandedCharts.has(row.symbol) ? "Collapse " : "Show ") + row.symbol + " chart in results"}
     aria-expanded={expandedCharts.has(row.symbol)} onClick={() => setExpandedCharts(current=>{
       const next=new Set(current);
       if(next.has(row.symbol)) next.delete(row.symbol); else next.add(row.symbol);
       return next;
-    })} sx={{minWidth:36,minHeight:36}}><ExpandMoreRounded sx={{transform:expandedCharts.has(row.symbol)?"rotate(180deg)":undefined}}/></IconButton>;
+    })} sx={{minWidth:{xs:44,md:36},minHeight:{xs:44,md:36}}}><ExpandMoreRounded sx={{transform:expandedCharts.has(row.symbol)?"rotate(180deg)":undefined}}/></IconButton>;
   const watchlistAction = (row: ScanResultRow) => addToWatchlist && <IconButton size="small"
     aria-label={"Add " + row.symbol + " to Private Watchlist"} title="Add to Private Watchlist" disabled={!!adding}
     sx={{minWidth:36,minHeight:36}} onClick={async () => {
@@ -147,7 +148,7 @@ export function CustomScanResults({ definition, result, error, page, onPage, onC
       if (!rule) return null;
       const contributed = matched.has(index);
       if (!showAlternatives && !contributed) return null;
-      const field = allExtras.find(([, item]) => item.index === index)?.[1];
+      const field = allExtras.find(([, item]) => item.index === index || item.indexes?.includes(index))?.[1];
       const label = field?.label ?? [
         rule.frame ?? (rule.minutes ? rule.minutes + "m" : undefined),
         SCAN_METRICS[rule.metric].label,
@@ -279,7 +280,7 @@ export function CustomScanResults({ definition, result, error, page, onPage, onC
         {result.ruleCoverage.map(({checked,failed,unknown}, index) => {
           const rule = rules[index];
           if (!rule) return null;
-          const column = allExtras.find(([, item]) => item.index === index)?.[1];
+          const column = allExtras.find(([, item]) => item.index === index || item.indexes?.includes(index))?.[1];
           return <Typography key={index} component="li" variant="caption">
             {column?.label ?? SCAN_METRICS[rule.metric].label} ·
             {checked ? " " + filterCoverageText({ checked, failed, unknown }) : " Not checked"}
@@ -291,7 +292,27 @@ export function CustomScanResults({ definition, result, error, page, onPage, onC
   const optionalFields = ["dayVolume", "dollarVolume", "float", "marketCap", ...SCANNER_SESSION_VOLUME_COLUMNS] as const;
   const baseFieldVisible = (metric: typeof optionalFields[number]) =>
     columnOverrides[metric] ?? (metric === "dayVolume" || metric === "float" ||
-      (mode !== "cards" && (metric === "dollarVolume" || metric === "marketCap")));
+      (mode !== "cards" && (metric === "dollarVolume" || metric === "marketCap")) ||
+      (standalone && (rules.some(rule => rule.metric === metric) || definition.sort.metric === metric)));
+  const displayReading = (row: ScanResultRow, field: MainScanResultColumn) => {
+    if (!standalone) return cell(field.metric, field.index === undefined ? row.sortValue : row.matches[field.index], undefined, field.cross);
+    const { value, status } = mainScanColumnReading(row, field);
+    const reason = status === "failed" ? "Outside this filter" : status === "unavailable" || (value == null && !status) ? "Data unavailable" : undefined;
+    let formatted: ReactNode = typeof value === "string" ? value : cell(field.metric, value, undefined, field.cross);
+    if (field.context === "tradingSession" && row.session) formatted = SCAN_SESSION_LABELS[row.session.toUpperCase() as keyof typeof SCAN_SESSION_LABELS];
+    if (field.context === "listingSecurityType" && row.securityType) formatted = SCANNER_SECURITY_TYPES[row.securityType];
+    if (field.categorical && !field.context && field.metric !== "prHeadline") {
+      formatted = status === "passed" ? "Matches" : status === "failed" ? "No match" : "—";
+    } else if (value === null && status && status !== "unavailable") {
+      if (field.absence && status === "passed") formatted = "No release";
+      else if (field.metric === "floatMissing") formatted = "—";
+      else if (isEventScanMetric(field.metric) || field.cross || field.metric === "prHeadline") formatted = "No event";
+    } else if (field.metric === "prHeadline" && typeof value === "number") {
+      formatted = eventTime.format(value);
+    }
+    if (field.metric === "floatMissing" && value !== null) formatted = status === "passed" ? "Missing" : "Available";
+    return <span title={reason} aria-label={value == null && reason === "Data unavailable" ? reason : undefined}>{formatted}</span>;
+  };
   const fields = [
     ...(mode === "two-rows" ? [] : SCAN_BASE_RESULT_COLUMNS.slice(0, 2)),
     ...optionalFields.filter(baseFieldVisible),
@@ -338,16 +359,16 @@ export function CustomScanResults({ definition, result, error, page, onPage, onC
         <Stack direction="row" sx={{gap:1,flexWrap:"wrap",fontSize:"0.74rem"}}>
           {optionalFields.filter(baseFieldVisible).map(metric =>
             <span key={metric}>{scanResultColumnLabel(metric)} {cell(metric,row[metric] ?? null)}</span>)}
-          {extras.map(([key,field])=><span key={key}>{field.label} {cell(field.metric,field.index===undefined?row.sortValue:row.matches[field.index],undefined,field.cross)}</span>)}
+          {extras.map(([key,field])=><span key={key}>{field.label} {displayReading(row,field)}</span>)}
         </Stack>
 
         {mode==="cards" && cardChart==="below" && <ResultMiniChart symbol={row.symbol} headerTimeframe/>}
-        {inlineStudies && (mode==="chart" || cardChart!=="off") && inlineStudies(row)}
+        {!standalone && inlineStudies && (mode==="chart" || cardChart!=="off") && inlineStudies(row)}
         {reasons(row)}
         {chartEvidence(row)}
       </Box>)}
-    </Stack> : <TableContainer sx={theme=>({...scannerScrollStyles(theme),minHeight:0,flex:1,maxHeight:onPage?{xs:"none",md:"calc(100dvh - 195px)"}:undefined})}>
-      <Table size="small" stickyHeader aria-label="Live scan results" sx={{...scannerStickyTickerSx,
+    </Stack> : <TableContainer sx={theme=>({...scannerScrollStyles(theme),minHeight:0,flex:1,containerType:standalone?"inline-size":undefined,maxHeight:onPage?{xs:"none",md:"calc(100dvh - 195px)"}:undefined})}>
+      <Table size="small" stickyHeader aria-label="Live scan results" sx={{...scannerStickyTickerSx,width:"100%",
         "& .MuiTableCell-root":{whiteSpace:"nowrap",px:1,py:0.25,fontVariantNumeric:"tabular-nums"}}}>
         <TableHead><TableRow>
           <TableCell data-scanner-sticky-ticker scope="col">Ticker</TableCell>
@@ -363,11 +384,11 @@ export function CustomScanResults({ definition, result, error, page, onPage, onC
           <TableCell><Stack direction="row" sx={{alignItems:"center",gap:0.25}}>{openChart(row)}{inlineChartAction(row)}{releaseAction(row)}{watchlistAction(row)}{reasonAction(row)}{evidenceAction(row)}</Stack>{mode==="two-rows" &&
             <Stack direction="row" sx={{gap:0.5}}>{cell("price",row.price,row.dayChange)}{cell("dayChange",row.dayChange)}</Stack>}</TableCell>
           {fields.map(metric=><TableCell align="right" key={metric}>{cell(metric,row[metric] ?? null,row.dayChange)}</TableCell>)}
-          {extras.map(([key,field])=><TableCell align="right" key={key}>{cell(field.metric,field.index===undefined?row.sortValue:row.matches[field.index],undefined,field.cross)}</TableCell>)}
+          {extras.map(([key,field])=><TableCell align="right" key={key}>{displayReading(row,field)}</TableCell>)}
         </TableRow>
-        {(expanded(row) || expandedCharts.has(row.symbol) || (shownReason === row.symbol && !!row.matchedRuleIndexes?.length)) && <TableRow><TableCell colSpan={fields.length + extras.length + 2} sx={{p:0}}>
-          <Box sx={{position:"sticky",left:0,maxWidth:"calc(100vw - 48px)",minWidth:0}}>
-            {expandedCharts.has(row.symbol) && <><ResultMiniChart symbol={row.symbol}/>{inlineStudies?.(row)}</>}
+        {(expanded(row) || expandedCharts.has(row.symbol) || (shownReason === row.symbol && !!row.matchedRuleIndexes?.length)) && <TableRow data-scanner-expanded-chart={expandedCharts.has(row.symbol) ? row.symbol : undefined}><TableCell colSpan={fields.length + extras.length + 2} sx={{p:0}}>
+          <Box sx={{position:"sticky",left:0,width:standalone?"100cqw":undefined,maxWidth:standalone?"100%":"calc(100vw - 48px)",minWidth:0}}>
+            {expandedCharts.has(row.symbol) && <><ResultMiniChart symbol={row.symbol}/>{!standalone && inlineStudies?.(row)}</>}
             {reasons(row)}
             {chartEvidence(row)}
           </Box>

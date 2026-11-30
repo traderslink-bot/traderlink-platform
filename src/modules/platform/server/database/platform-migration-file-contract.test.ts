@@ -22,12 +22,14 @@ describe("static platform migration file contract", () => {
       ["0186_daily_trade_analyzer_alpaca_cache", 223],
       ["0187_journal_chart_entries", 224],
     ]);
-    expect(platformMigrationFileEntries.slice(-2).map(({ migration }) => [
+    expect(platformMigrationFileEntries.slice(-4).map(({ migration }) => [
       migration.migrationId,
       migration.executionOrder,
     ])).toEqual([
       ["0222_watchlist_indicators_visibility", 297],
       ["0227_news_article_ingestion_memberships", 306],
+      ["0232_platform_member_ai_analysis", 311],
+      ["0226_platform_private_watchlist_named_lists", 312],
     ]);
   });
 

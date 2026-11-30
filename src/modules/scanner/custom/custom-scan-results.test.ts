@@ -58,3 +58,62 @@ it.each(["table", "cards", "two-rows"] as const)("explains grouped matches in th
     vi.unstubAllGlobals();
   }
 });
+
+it("shows applied session volumes, study parameters and known OR readings in the main Scanner", async () => {
+  const definition = parseScanDefinition({
+    ...EMPTY_SCAN, match: "any",
+    rules: [
+      { metric: "premarketVolume", minimum: 500, maximum: null },
+      { metric: "postMarketVolume", minimum: 500, maximum: null },
+      { metric: "smaDistance", studyFrame: "15m", period: 20, minimum: 5, maximum: null },
+      { metric: "smaDistance", studyFrame: "4h", period: 20, minimum: 5, maximum: null },
+      { metric: "smaDistance", studyFrame: "4h", period: 50, minimum: 5, maximum: null },
+      { metric: "listingIndustry", selection: ["BIOTECHNOLOGY"] },
+    ],
+  });
+  const updatedAt = 1_790_000_000_000;
+  const market = new CustomScanMarket({
+    attach: () => () => {},
+    observe: () => {},
+    pressRelease: () => undefined,
+    indicator: () => undefined,
+    candleStudy: (_symbol, _now, frame, _metric, period) =>
+      frame === "15m" ? 8 : period === 20 ? 0 : null,
+  });
+  market.set("open", updatedAt, "after_hours", [{
+    symbol: "CLRO", exchange: "NASDAQ", price: 1.28, volume: 800, dollarVolume: 1_024,
+    dayVolume: 800, premarketVolume: 600, postMarketVolume: 0, marketCap: 28_000_000,
+    float: null, dayChange: 28, belowHigh: null, observedAt: updatedAt, industry: "Technology",
+  }]);
+  const result = market.query({ key: "main", definition, page: 1 });
+  const container = document.createElement("div");
+  document.body.append(container);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(container);
+  try {
+    const render = (mode: "table" | "chart") => act(async () =>
+      root.render(createElement(CustomScanResults, {
+        definition, result, mode, standalone: true, error: "", onChart: vi.fn(),
+      })));
+    await render("table");
+    const header = [...container.querySelectorAll("thead th")];
+    const cells = [...container.querySelectorAll("tbody tr:first-child td")];
+    const reading = (label: RegExp) => cells[header.findIndex(item => label.test(item.textContent ?? ""))];
+    expect(reading(/^Pre Vol$/).textContent).toBe("600");
+    expect(reading(/^After-hours Vol$/).textContent).toBe("0");
+    expect(reading(/^15m .*\(20\)$/).textContent).toBe("+8%");
+    expect(reading(/^4h .*\(20\)$/).textContent).toBe("0%");
+    expect(reading(/^4h .*\(20\)$/).querySelector('[title="Outside this filter"]')).toBeTruthy();
+    expect(reading(/^4h .*\(50\)$/).querySelector('[aria-label="Data unavailable"]')).toBeTruthy();
+    expect(reading(/^Industry$/).textContent).toBe("Technology");
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Show CLRO chart in results"]')!.click());
+    expect(container.querySelector('[data-scanner-expanded-chart="CLRO"]')).toBeTruthy();
+    await render("chart");
+    expect(container.querySelector('[aria-label="Scan result charts"]')?.textContent).toContain("+8%");
+    expect(container.querySelector("table")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});

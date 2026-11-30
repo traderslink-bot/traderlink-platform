@@ -1,0 +1,168 @@
+{
+  "version": 3,
+  "symbol": "TGHL",
+  "generatedAt": 3000,
+  "dataAsOf": 2900,
+  "currentPrice": 1.36,
+  "marketSession": "postmarket",
+  "bias": "bullish",
+  "confidence": "medium",
+  "currentRead": "Constructive while support holds.",
+  "needsToHold": {
+    "label": "Support",
+    "price": 1.25,
+    "rationale": "Preserves structure."
+  },
+  "cautionBelow": {
+    "label": "Caution",
+    "price": 1.25,
+    "rationale": "Momentum begins to weaken."
+  },
+  "momentumFailure": {
+    "label": "Failure",
+    "price": 1.2,
+    "rationale": "Exposes lower support."
+  },
+  "mustClear": {
+    "label": "Breakout",
+    "price": 1.5,
+    "rationale": "Confirms continuation."
+  },
+  "breakoutContinuation": {
+    "label": "Continuation",
+    "price": 1.68,
+    "rationale": "Opens higher targets."
+  },
+  "targets": [
+    {
+      "label": "Target one",
+      "price": 1.8,
+      "condition": "After acceptance."
+    }
+  ],
+  "downsideCheckpoints": [
+    {
+      "label": "First lower support",
+      "price": 1.2,
+      "condition": "After momentum failure."
+    },
+    {
+      "label": "Outer lower support",
+      "price": 1.05,
+      "condition": "If $1.20 fails."
+    }
+  ],
+  "catalystRealityCheck": {
+    "status": "conditional",
+    "summary": "A recent filing is the primary catalyst context.",
+    "dayTradeRelevance": "Price and volume still need to confirm.",
+    "sourceUrls": [
+      "https://www.sec.gov/Archives/example"
+    ]
+  },
+  "dilutionRisk": {
+    "level": "high",
+    "summary": "The transaction contemplates substantial new shares.",
+    "dayTradeRelevance": "Watch supply into momentum spikes.",
+    "sourceUrls": [
+      "https://www.sec.gov/Archives/example"
+    ],
+    "canCompanyIssueToday": false,
+    "companyIssuance": {
+      "status": "conditional",
+      "earliestDate": "2026-07-18",
+      "trigger": "merger_closing",
+      "summary": "Issuance requires the merger to close."
+    },
+    "publicResale": {
+      "status": "delayed",
+      "earliestDate": null,
+      "trigger": "resale_registration",
+      "summary": "Public resale requires registration or an exemption."
+    }
+  },
+  "listingStatus": {
+    "status": "hearing_pending",
+    "immediacy": "monitor",
+    "summary": "The appeal is pending under an interim stay.",
+    "dayTradeRelevance": "Background headline risk while trading remains active.",
+    "sourceUrls": [
+      "https://www.sec.gov/Archives/example"
+    ]
+  },
+  "riskSummary": [
+    "Thin liquidity."
+  ],
+  "sources": [
+    {
+      "title": "Current report",
+      "url": "https://www.sec.gov/Archives/example",
+      "sourceType": "press_release_sec_database",
+      "evidence": {
+        "publishedAt": "2026-07-16T13:00:00.000Z",
+        "filingType": "8-K",
+        "retrievedAt": "2026-07-17T13:00:00.000Z",
+        "supportingExcerpt": "The report describes the financing and merger consideration.",
+        "excerptKind": "article_summary",
+        "supersessionStatus": "latest_in_retrieved_window"
+      }
+    }
+  ],
+  "model": "test-model",
+  "usedWebSearch": true,
+  "usage": {
+    "inputTokens": 2000,
+    "cachedInputTokens": 200,
+    "outputTokens": 500,
+    "totalTokens": 2500,
+    "webSearchCallCount": 1,
+    "tokenCostUsd": 0.01205,
+    "webSearchCostUsd": 0.01,
+    "estimatedTotalCostUsd": 0.02205,
+    "pricing": {
+      "source": "built_in",
+      "inputPer1M": 2.5,
+      "cachedInputPer1M": 0.25,
+      "outputPer1M": 15,
+      "webSearchPer1KCalls": 10
+    }
+  },
+  "generationId": "TGHL-v3-test",
+  "pullbackPlans": {
+    "shallow": {
+      "zoneLow": 1.28,
+      "zoneHigh": 1.32,
+      "confirmationPrice": 1.32,
+      "confirmation": "Hold the shelf, form a higher low, and reclaim $1.32.",
+      "invalidationPrice": 1.24,
+      "firstObjectivePrice": 1.5,
+      "rationale": "The one-minute breakout shelf held repeated tests.",
+      "evidenceIds": [
+        "1m-breakout-shelf"
+      ]
+    },
+    "deep": {
+      "zoneLow": 1.1,
+      "zoneHigh": 1.16,
+      "confirmationPrice": 1.16,
+      "confirmation": "Build a new base and reclaim $1.16.",
+      "invalidationPrice": 1.05,
+      "firstObjectivePrice": 1.28,
+      "rationale": "The pre-impulse one-minute base is materially lower.",
+      "evidenceIds": [
+        "1m-pre-impulse-base"
+      ]
+    }
+  },
+  "failureRecovery": {
+    "recoveryZoneLow": 1.02,
+    "recoveryZoneHigh": 1.08,
+    "firstReclaimPrice": 1.12,
+    "setupRestorePrice": 1.25,
+    "firstObjectivePrice": 1.32,
+    "rationale": "A lower base and two-stage reclaim are required.",
+    "evidenceIds": [
+      "5m-acceptance-1"
+    ]
+  }
+}

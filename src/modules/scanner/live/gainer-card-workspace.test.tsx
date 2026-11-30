@@ -14,6 +14,21 @@ import { workspaceChartKey } from "@/app/(dashboard)/screeners/workspace/use-wor
 import { defaultMobileLayouts, readMobileLayouts } from "@/app/(dashboard)/screeners/workspace/scanner-mobile-layout";
 import { defaultTile } from "@/app/(dashboard)/screeners/workspace/scanner-split-layout";
 import { tileToCards } from "@/app/(dashboard)/screeners/workspace/scanner-free-layout";
+import { WorkspaceWatchlistAccessProvider } from "@/app/(dashboard)/screeners/workspace/scanner-page-ticker";
+
+vi.mock("@/app/(dashboard)/private-watchlist/actions", () => ({
+  changePrivateWatchlist: vi.fn(),
+  loadPrivateWatchlistChoices: vi.fn(),
+  loadPersonalWatchlistCard: vi.fn(async () => ({
+    lists: [{ id: "focus-list", name: "Focus" }],
+    selectedId: "focus-list",
+    rows: [{ symbol: "BENF", note: "", news: [{
+      id: "watchlist-headline", headline: "Fixture release", typeLabel: "Press Release",
+      createdAt: "2026-11-19T20:00:00Z", publishedAt: "2026-11-19T20:00:00Z", url: null,
+    }] }],
+  })),
+  updatePersonalWatchlistCard: vi.fn(),
+}));
 
 vi.mock("@/app/dashboard-template", () => ({
   DashboardPanel: ({ children, title, action, hideHeader }: { children: ReactNode; title?: ReactNode; action?: ReactNode; hideHeader?: boolean }) =>
@@ -26,6 +41,9 @@ vi.mock("@/app/(dashboard)/charts/market-chart", () => ({
 }));
 vi.mock("@/app/(dashboard)/screeners/screener-press-release-board", () => ({
   useMarketEventsData: () => ({}), ScreenerPressReleaseBoard: () => <div data-news-fixture />,
+}));
+vi.mock("@/app/(dashboard)/screeners/workspace/scanner-company-drawer", () => ({
+  ScannerCompanyDrawer: ({ symbol }: { symbol: string | null }) => symbol ? <aside aria-label={`Company Details for ${symbol}`}/> : null,
 }));
 import { LiveScreenersClient } from "@/app/(dashboard)/screeners/workspace/live-screeners-client";
 
@@ -67,6 +85,7 @@ beforeEach(() => {
     if (String(input) === "/api/charts/preferences") return Response.json({ ownerKey, revision: 1, preferences: DEFAULT_CHART_PREFERENCES });
     if (String(input) === "/api/charts/layout?workspace=scanner") return Response.json({ ownerKey, revision: 1, layout: EMPTY_MULTIVIEW });
     if (String(input) === SAVED_SCAN_STREAM_PATH) return Response.json({ revision: 1, scans: [] });
+    if (String(input) === "/api/platform/news/workspace-scanner?articleId=watchlist-headline") return Response.json({});
     throw Error("Unexpected request: " + String(input));
   }));
 });
@@ -78,11 +97,13 @@ function seed(scanners = { gainers: "day-gainers", momentum: "post-market-gainer
   localStorage.setItem(desktopKey, JSON.stringify({ active: "Custom", layouts: [{ name: "Custom", rectangles: tileToCards(defaultTile), scanners,
     views: { gainers: "table", momentum: "two-rows" } }] }));
 }
-async function mount(initial = model, dark = false, broker = false) {
+async function mount(initial = model, dark = false, broker = false, watchlist = false) {
   container = document.createElement("div"); document.body.append(container);
   const toolbar = document.createElement("div"); toolbar.id = "dashboard-scanner-toolbar"; document.body.append(toolbar);
   root = createRoot(container);
-  await act(async () => { root!.render(<ThemeProvider theme={createTraderMaterialTheme(dark ? "dark" : "light")}><LiveScreenersClient sample={initial} broker={broker}/></ThemeProvider>); });
+  await act(async () => { root!.render(<ThemeProvider theme={createTraderMaterialTheme(dark ? "dark" : "light")}>
+    <WorkspaceWatchlistAccessProvider allowed={watchlist}><LiveScreenersClient sample={initial} broker={broker}/></WorkspaceWatchlistAccessProvider>
+  </ThemeProvider>); });
   await act(async () => { await vi.advanceTimersByTimeAsync(100); });
 }
 const card = (slot: string) => container.querySelector(`[data-scanner-workspace-card="${slot}"]`)!;
@@ -118,6 +139,66 @@ async function options(slot: string) {
   return document.querySelector('[role="dialog"][aria-label$="view settings"]')!;
 }
 const switchInput = () => document.querySelector('[role="dialog"][aria-label$="view settings"] input[type="checkbox"]');
+
+describe("Workspace Personal Watchlist card", () => {
+  it("replaces Breakouts on the eligible default and keeps chart, company and PR actions connected", async () => {
+    await mount(model, false, false, true);
+    expect(card("breakouts")).toBeNull();
+    expect(card("watchlist")).toBeTruthy();
+    await act(async () => { await vi.dynamicImportSettled(); });
+    const watchlist = card("watchlist");
+    expect(watchlist.querySelector('[aria-label="BENF mini chart"]')).toBeNull();
+    await click(watchlist.querySelector('[aria-label="Show BENF mini chart"]'));
+    expect(watchlist.querySelector('[aria-label="BENF mini chart"]')).toBeTruthy();
+
+    await click(watchlist.querySelector('[aria-label="Load BENF in active chart"]'));
+    expect(currentWorkspaceCharts().groups).toEqual(expect.arrayContaining([expect.objectContaining({ symbol: "BENF" })]));
+    await click(watchlist.querySelector('[aria-label="Open Press Release: Fixture release"]'));
+    expect(fetch).toHaveBeenCalledWith("/api/platform/news/workspace-scanner?articleId=watchlist-headline", { cache: "no-store" });
+    await click(watchlist.querySelector('[aria-label="Open BENF chart drawer"]'));
+    const drawer = document.querySelector('[aria-label="Chart workspace"]');
+    expect(drawer?.querySelector('[aria-label="Show BENF details"]')).toBeTruthy();
+    await click(drawer?.querySelector('[aria-label="Close chart"]') ?? null);
+    await click(watchlist.querySelector('[aria-label="BENF company details"]'));
+    expect(document.querySelector('[aria-label="Company Details for BENF"]')).toBeTruthy();
+  });
+
+  it("keeps existing named layouts and leaves the pilot-ineligible default in place", async () => {
+    seed();
+    await mount(model, false, false, true);
+    expect(card("breakouts")).toBeTruthy();
+    expect(card("watchlist")).toBeNull();
+    await act(async () => root!.unmount());
+    root = undefined;
+    document.body.replaceChildren();
+    localStorage.removeItem(desktopKey);
+    await mount();
+    expect(card("breakouts")).toBeTruthy();
+    expect(card("watchlist")).toBeNull();
+  });
+
+  it("keeps a customized unnamed desktop layout for pilot viewers", async () => {
+    const rectangles = tileToCards(defaultTile);
+    rectangles.breakouts = { ...rectangles.breakouts!, w: rectangles.breakouts!.w / 2 };
+    localStorage.setItem(desktopKey, JSON.stringify({ active: "", layouts: [{ name: "", rectangles }] }));
+    await mount(model, false, false, true);
+    expect(card("breakouts")).toBeTruthy();
+    expect(card("watchlist")).toBeNull();
+  });
+
+  it("puts Watchlist in the mobile default and opens it from the mobile tab strip", async () => {
+    width = 390;
+    height = 844;
+    localStorage.setItem("traderslink.scanner.mobile-layout.v1", "tabs");
+    await mount(model, false, false, true);
+    expect(document.querySelector('[role="tab"][aria-label="Breakouts"]')).toBeNull();
+    expect(card("watchlist")).toBeNull();
+    await click(document.querySelector('[role="tab"][aria-label="Watchlist"]'));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(card("watchlist").querySelector('[aria-label="BENF company details"]')).toBeTruthy();
+    expect(card("watchlist").querySelector('[aria-label="BENF mini chart"]')).toBeNull();
+  });
+});
 
 describe("actual Trading Workspace gainer-card choices", () => {
   it("persists Chart view for this desktop slot and retains preset readings after reopening", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { ScannerChartExpansionButton, ScannerExpandedChartRow, useExpandedScannerCharts } from "./scanner-preset-chart-view";
+import { ScannerChartExpansionButton, ScannerExpandedChartRow, ScannerPresetMiniChart, useExpandedScannerCharts } from "./scanner-preset-chart-view";
 import { scannerPrice as price } from "./scanner-price";
 
 import { ScannerPageTicker } from "./scanner-page-ticker";
@@ -97,39 +97,44 @@ function HighDropsTable({rows,full,twoRows,onOpenChart,haltByTicker}:{rows:reado
   </TableContainer>;
 }
 
-function RecentRapidDrops({ rows, onOpenChart, haltByTicker }: {
+function RecentRapidDrops({ rows, onOpenChart, haltByTicker, resultsView }: {
   rows: readonly DeclineRow[]; onOpenChart: (row: DropChartTarget) => void;
-  haltByTicker: ReadonlyMap<string,ScannerActiveHalt>;
+  haltByTicker: ReadonlyMap<string,ScannerActiveHalt>; resultsView?: ScannerView;
 }) {
+  const {expanded, toggle}=useExpandedScannerCharts();
   if (rows.length===0) return null;
   return <Box component="section" aria-label="Recent Rapid Drops" sx={{minWidth:0}}>
-      <Box role="list" sx={theme=>({...scannerScrollStyles(theme),overflowX:"hidden",maxHeight:110})}>
-        {rows.map(row=>row.drop&&<Stack key={row.symbol} role="listitem" direction="row"
-          sx={{alignItems:"center",gap:0.6,minHeight:25,fontSize:"0.68rem"}}>
-          <ChartButton row={row} onOpenChart={onOpenChart}/>
-          <ScannerPageTicker symbol={row.symbol}/>
-          <RapidMarker/>
-          <ScannerCountryFlag country={row.country}/><ScannerRowNews news={row.news}/>
-          <ScreenerHaltIndicator halt={haltByTicker.get(row.symbol)}/>
-          <Typography variant="inherit" sx={{fontWeight:750,color:scannerGainColor(row.drop.maximumDropPercent)}}>{wholePercent.format(row.drop.maximumDropPercent)}%</Typography>
-          <Typography variant="inherit" color="text.secondary">in {rapidFallTime(row.drop.durationSeconds)}</Typography>
-        </Stack>)}
+      <Box role="list" sx={theme=>({...scannerScrollStyles(theme),overflowX:"hidden",maxHeight:resultsView?"none":110})}>
+        {rows.map(row=>row.drop&&<Box key={row.symbol} role="listitem">
+          <Stack direction="row" sx={{alignItems:"center",gap:0.6,minHeight:25,fontSize:"0.68rem"}}>
+            <ChartButton row={row} onOpenChart={onOpenChart}/>
+            <ScannerPageTicker symbol={row.symbol}/>
+            <RapidMarker/>
+            <ScannerCountryFlag country={row.country}/><ScannerRowNews news={row.news}/>
+            <ScreenerHaltIndicator halt={haltByTicker.get(row.symbol)}/>
+            <Typography variant="inherit" sx={{fontWeight:750,color:scannerGainColor(row.drop.maximumDropPercent)}}>{wholePercent.format(row.drop.maximumDropPercent)}%</Typography>
+            <Typography variant="inherit" color="text.secondary">in {rapidFallTime(row.drop.durationSeconds)}</Typography>
+            {resultsView==="table" && <ScannerChartExpansionButton symbol={row.symbol} open={expanded.has(row.symbol)} onToggle={()=>toggle(row.symbol)}/>}
+          </Stack>
+          {(resultsView==="chart" || (resultsView==="table" && expanded.has(row.symbol))) &&
+            <ScannerPresetMiniChart symbol={row.symbol} emphasized={resultsView==="chart"}/>}
+        </Box>)}
       </Box>
   </Box>;
 }
 
-export function PremarketPullbacksCard({results,view="table",onViewChange,now=0,rapid=[],notice,onOpenChart,haltByTicker=new Map()}:{view?:ScannerView;onViewChange?:(view:ScannerView)=>void;now?:number;results:PremarketPullbackResults|undefined;rapid?:readonly DeclineRow[];notice:string|null;onOpenChart:(row:DropChartTarget)=>void;haltByTicker?:ReadonlyMap<string,ScannerActiveHalt>}){
+export function PremarketPullbacksCard({results,view="table",standalone=false,onViewChange,now=0,rapid=[],notice,onOpenChart,haltByTicker=new Map()}:{view?:ScannerView;standalone?:boolean;onViewChange?:(view:ScannerView)=>void;now?:number;results:PremarketPullbackResults|undefined;rapid?:readonly DeclineRow[];notice:string|null;onOpenChart:(row:DropChartTarget)=>void;haltByTicker?:ReadonlyMap<string,ScannerActiveHalt>}){
   const [full,setFull]=useState(false);
-  const viewSettings=onViewChange&&<ScannerViewSettings volumeCard="high-drops" label="HOD Drops" view={view} onViewChange={onViewChange}/>;
+  const viewSettings=onViewChange&&<ScannerViewSettings viewLocked={standalone} volumeCard="high-drops" label="HOD Drops" view={view} onViewChange={onViewChange}/>;
   const contents=(wide:boolean)=><Stack spacing={1}>
-    {!notice&&results?.controls.enabled&&<RecentRapidDrops rows={rapid} onOpenChart={onOpenChart} haltByTicker={haltByTicker}/>}
+    {!notice&&results?.controls.enabled&&<RecentRapidDrops resultsView={standalone ? view : undefined} rows={rapid} onOpenChart={onOpenChart} haltByTicker={haltByTicker}/>}
     {results&&!results.controls.enabled?<Alert severity="info">Disabled</Alert>:notice?<Alert severity="info">{notice}</Alert>:!results?<Skeleton height={260}/>
-      :results.rows.length?((view==="cards"||view==="chart")?<ScannerStockCards screen="high-drops" chartView={view==="chart"} rows={results.rows} now={now}
+      :results.rows.length?((view==="cards"||view==="chart")?<ScannerStockCards screen="high-drops" chartView={view==="chart"} standalone={standalone} rows={results.rows} now={now}
         renderHalt={symbol=><ScreenerHaltIndicator halt={haltByTicker.get(symbol)}/>}
         renderTools={row=><>{row.rapidDrop&&<RapidMarker/>}<ChartButton row={row} onOpenChart={onOpenChart}/><ScannerRowNews news={row.news}/></>}/>
         :<HighDropsTable twoRows={view==="two-rows"} rows={results.rows} full={wide} haltByTicker={haltByTicker} onOpenChart={onOpenChart}/>):<Alert severity="info">No stocks currently qualify for this list.</Alert>}
   </Stack>;
-  return <><DashboardPanel hideHeader><Stack direction="row" sx={{alignItems:"flex-start",justifyContent:"space-between",mb:1.25,minHeight:22}}><Stack direction="row" sx={{alignItems:"flex-start",gap:0.6}}><Typography component="h2" variant="h2">HOD Drops</Typography><Tooltip title={`HOD Drops ranks stocks by how far they are below the session high. The bolt marks a rapid drop. ${RAPID_DROP_HELP}`}><IconButton aria-label="Explain HOD Drops" size="small" sx={{p:0.2}}><InfoOutlinedIcon sx={{fontSize:15}}/></IconButton></Tooltip></Stack><Stack direction="row" sx={{alignItems:"center",gap:0.4}}>{viewSettings}<IconButton size="small" aria-label="Open HOD Drops full view" title="Open full view" onClick={()=>setFull(true)}><OpenInFullRoundedIcon sx={{fontSize:18}}/></IconButton></Stack></Stack>{contents(false)}</DashboardPanel>
+  return <><DashboardPanel hideHeader><Stack direction="row" sx={{alignItems:"flex-start",justifyContent:"space-between",mb:1.25,minHeight:22}}><Stack direction="row" sx={{alignItems:"flex-start",gap:0.6}}><Typography component="h2" variant="h2">HOD Drops</Typography><Tooltip title={`HOD Drops ranks stocks by how far they are below the session high. The bolt marks a rapid drop. ${RAPID_DROP_HELP}`}><IconButton aria-label="Explain HOD Drops" size="small" sx={{p:0.2}}><InfoOutlinedIcon sx={{fontSize:15}}/></IconButton></Tooltip></Stack><Stack direction="row" sx={{alignItems:"center",gap:0.4}}>{viewSettings}{!standalone && <IconButton size="small" aria-label="Open HOD Drops full view" title="Open full view" onClick={()=>setFull(true)}><OpenInFullRoundedIcon sx={{fontSize:18}}/></IconButton>}</Stack></Stack>{contents(standalone)}</DashboardPanel>
     <Drawer anchor="right" open={full} onClose={()=>setFull(false)} slotProps={{paper:{role:"dialog","aria-label":"HOD Drops full view","aria-modal":true,sx:{width:{xs:"100vw",md:"85vw"}}}}}>
       <Stack spacing={1} sx={{p:2,height:"100dvh",minHeight:0}}><Stack direction="row" sx={{justifyContent:"space-between",alignItems:"center"}}><Typography component="h2" variant="h6">HOD Drops</Typography><Stack direction="row" sx={{alignItems:"center",gap:0.5}}>{viewSettings}<IconButton aria-label="Close HOD Drops full view" onClick={()=>setFull(false)}><CloseRoundedIcon/></IconButton></Stack></Stack>
         <Box sx={theme=>({...scannerScrollStyles(theme),minHeight:0})}>{contents(true)}</Box></Stack>

@@ -10,12 +10,13 @@ export const defaultPositions:DesktopPositions = {
 };
 export const widgetNames = {
   gainers:"Top Gainers",momentum:"Momentum","top-losers":"Top Losers","high-drops":"HOD Drops",
-  "market-events":"Market Events",breakouts:"Breakouts","ticker-workspace":"Chart",
+  "market-events":"Market Events",breakouts:"Breakouts","ticker-workspace":"Chart",watchlist:"Watchlist",
   "scanner-8":"Scanner 8","scanner-9":"Scanner 9",
 };
 export const widgets = Object.keys(defaultPositions) as ScannerWorkspaceWidget[];
 export const extraWidgets = Object.keys(extraWorkspaceCardSlots) as ExtraWorkspaceCard[];
-export const layoutWidgets: readonly WorkspaceCardWidget[] = [...widgets, ...extraWidgets];
+export const MAX_WORKSPACE_CARDS = widgets.length + extraWidgets.length;
+export const layoutWidgets: readonly WorkspaceCardWidget[] = [...widgets, ...extraWidgets, "watchlist"];
 export function nextExtraWorkspaceCard(visible: readonly WorkspaceCardWidget[]): ExtraWorkspaceCard | undefined {
   return extraWidgets.find(widget => !visible.includes(widget));
 }

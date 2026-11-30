@@ -1,3 +1,4 @@
+import { memberAiAnalysisMigration } from "./migrations/0232_platform_member_ai_analysis";
 import { newsArticleIngestionMembershipsMigration } from "@/src/modules/news/server/database/migrations/0227_news_article_ingestion_memberships";
 import { newsAccountFiltersAndSavedViewsMigration } from "@/src/modules/news/server/database/migrations/0221_news_account_filters_and_saved_views";
 import { traderLinkCommunityStatsForwardCheckpointsMigration } from "@/src/modules/communities/server/database/migrations/0217_traderlink_community_stats_forward_checkpoints";
@@ -71,6 +72,7 @@ import { platformMultiProviderLoginMigration } from "./migrations/0166_platform_
 import { platformMembershipUnifiedEditorMigration } from "./migrations/0165_platform_membership_unified_editor";
 import { platformMembershipFeatureCopyMigration } from "./migrations/0157_platform_membership_feature_copy";
 import { platformMemberPrivateWatchlistsMigration } from "./migrations/0158_platform_member_private_watchlists";
+import { platformPrivateWatchlistNamedListsMigration } from "./migrations/0226_platform_private_watchlist_named_lists";
 import { platformWatchlistPremiumSupportResistanceMigration } from './migrations/0156_platform_watchlist_premium_support_resistance';
 import { platformWatchlistPremiumAccessControlsMigration } from "./migrations/0155_platform_watchlist_premium_access_controls";
 import { platformPremiumSwingPlanAuthorshipMigration } from "./migrations/0154_platform_premium_swing_plan_authorship";
@@ -799,6 +801,8 @@ export const platformMigrationFileEntries: readonly PlatformMigrationFileEntry[]
     Object.freeze({ sourcePath: "src/modules/news/server/database/migrations/0221_news_account_filters_and_saved_views.ts", migration: newsAccountFiltersAndSavedViewsMigration }),
     Object.freeze({ sourcePath: "src/modules/platform/server/database/migrations/0222_watchlist_indicators_visibility.ts", migration: watchlistIndicatorsVisibilityMigration }),
     Object.freeze({ sourcePath: "src/modules/news/server/database/migrations/0227_news_article_ingestion_memberships.ts", migration: newsArticleIngestionMembershipsMigration }),
+    Object.freeze({ sourcePath: "src/modules/platform/server/database/migrations/0232_platform_member_ai_analysis.ts", migration: memberAiAnalysisMigration }),
+    Object.freeze({ sourcePath: "src/modules/platform/server/database/migrations/0226_platform_private_watchlist_named_lists.ts", migration: platformPrivateWatchlistNamedListsMigration }),
   ]);
 
 export const platformMigrationManifest = validatePlatformMigrationManifest(
@@ -921,6 +925,7 @@ const managedTablesByMigrationId: Readonly<Record<string, readonly string[]>> =
     "0220_watchlist_trader_notes_notifications": Object.freeze(["platform_watchlist_notes_notifications", "platform_watchlist_notes_deliveries"]),
     "0218_watchlist_row_visibility": Object.freeze(["platform_watchlist_row_visibility", "platform_watchlist_row_visibility_audit"]),
     "0219_watchlist_masked_added_date": Object.freeze(["platform_watchlist_hidden_added_visibility", "platform_watchlist_hidden_added_visibility_audit"]),
+    "0232_platform_member_ai_analysis": Object.freeze(["platform_member_analysis_jobs", "platform_member_analysis_requests", "platform_member_analysis_preferences"]),
     "0227_news_article_ingestion_memberships": Object.freeze(["news_article_source_urls", "news_article_source_events", "news_article_category_memberships"]),
     "0221_news_account_filters_and_saved_views": Object.freeze(["news_press_release_view_preferences", "news_press_release_saved_views"]),
     "0185_news_general_market_news": Object.freeze(["news_general_articles", "news_general_symbols", "news_general_revisions", "news_general_deliveries", "news_general_status"]),
@@ -934,6 +939,7 @@ const managedTablesByMigrationId: Readonly<Record<string, readonly string[]>> =
     "0165_platform_membership_unified_editor": Object.freeze(["platform_notification_default_on", "platform_membership_page_plans", "platform_membership_discord_retained_access", "platform_membership_usage_carryovers", "platform_membership_editor_drafts", "platform_membership_editor_receipts", "platform_membership_plan_presentations", "platform_membership_feature_usage_anchors", "platform_membership_trial_lineage", "platform_membership_trial_terms"]),
 
     "0157_platform_membership_feature_copy": Object.freeze(["platform_membership_feature_copy"]),
+    "0226_platform_private_watchlist_named_lists": Object.freeze(["platform_private_watchlist_lists", "platform_private_watchlist_list_tickers", "platform_private_watchlist_list_preferences", "platform_private_watchlist_list_saves", "platform_private_watchlist_list_events"]),
     "0158_platform_member_private_watchlists": Object.freeze(["platform_watchlist_plan_policies", "platform_watchlist_plan_policy_plans", "platform_private_watchlist_entries", "platform_private_watchlist_operations", "platform_private_watchlist_plan_periods", "platform_private_watchlist_member_overrides"]),
     "0156_platform_watchlist_premium_support_resistance": Object.freeze(["platform_watchlist_levels_visibility","platform_watchlist_levels_visibility_audit"]),
     "0155_platform_watchlist_premium_access_controls": Object.freeze(["platform_watchlist_analysis_visibility", "platform_watchlist_analysis_visibility_audit"]),

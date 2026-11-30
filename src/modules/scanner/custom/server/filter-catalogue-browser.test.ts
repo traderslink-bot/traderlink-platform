@@ -462,6 +462,18 @@ it.skipIf(process.env.TRADERLINK_SCANNER_BROWSER_TEST !== "1")(
       await reload;
       await select("Scan", orderedName);
       expect(await applyOrdered()).toEqual(ordered);
+      const table = page.getByRole("table", { name: "Live scan results" });
+      const labels = ["PR followed by a 1m VWAP reclaim", "Trading resumption followed by 1m volume expansion"];
+      for (const label of labels) {
+        await table.getByRole("columnheader", { name: new RegExp(label) }).waitFor();
+      }
+      await page.getByRole("button", { name: "Show FAST chart in results" }).click();
+      await table.locator('[data-scanner-expanded-chart="FAST"]').waitFor();
+      await select("View", "Chart");
+      const chart = page.getByRole("article", { name: "FAST result" });
+      for (const label of labels) await chart.getByText(new RegExp(label)).waitFor();
+      await select("View", "Table");
+      await table.getByRole("button", { name: "Collapse FAST chart in results" }).waitFor();
       expect(errors).toEqual([]);
       await ctx.close();
     } finally {

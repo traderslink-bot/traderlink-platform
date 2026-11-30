@@ -1,6 +1,7 @@
 "use client";
 
-import { ScanChartScope } from "../scanner-result-chart-controls";
+import dynamic from "next/dynamic";
+import { ResultMiniChart, ScanChartScope } from "../scanner-result-chart-controls";
 import { ScannerChartExpansionButton, ScannerExpandedChartRow, useExpandedScannerCharts } from "../scanner-preset-chart-view";
 import { scannerPercent, scannerRelativeVolume } from "../scanner-number-format";
 import {WorkspaceChartReplacement} from './workspace-chart-replacement';
@@ -15,15 +16,15 @@ import {useMobileWorkspaceViewport} from './use-mobile-workspace-viewport';
 import { useBrokerQuoteNotice, workspaceGainerResults, workspacePrice, type WorkspaceScannerModel, type WorkspaceScreenResults, type WorkspaceStock } from "./broker-workspace-data";
 
 import { ScannerLayoutHandles, ScannerLayoutToolbar, type NewWorkspaceCard, type CardViews, type NamedLayout } from "./scanner-layout-editor";
-import { nextExtraWorkspaceCard, validPositions, widgets, type DesktopPositions } from "./scanner-desktop-layout";
+import { MAX_WORKSPACE_CARDS, nextExtraWorkspaceCard, validPositions, widgets, type DesktopPositions } from "./scanner-desktop-layout";
 import { defaultTile, fromGrid, minimum, validTile } from "./scanner-split-layout";
-import { cardEntries, layoutSize, placeAddedCard, removePresetSpacing, tileToCards, validCardLayout, type CardLayout } from "./scanner-free-layout";
+import { cardEntries, layoutSize, placeAddedCard, removePresetSpacing, replaceDefaultBreakouts, sameCardPositions, tileToCards, validCardLayout, type CardLayout } from "./scanner-free-layout";
 import { defaultScannerForSlot, readScannerChoice, isScannerCardSlot, readCardSavedScanIds, readCardScanners, scannerSlots, scannerTitles, WorkspaceScannerCardHeader, workspaceScannerTableHeaderSx, WorkspaceScannerTitle, WorkspaceScannerTitleContext, workspaceScannerKind, type CardSavedScanIds, type CardScanners, type BaseScannerCardSlot, type ScannerCardKind, type ScannerCardSlot } from "./workspace-scanner-title";
 import { useWorkspaceSavedScans } from "./use-workspace-saved-scans";
 import { WorkspaceSavedScanCard } from "./workspace-saved-scan-card";
 import { GainerSwitchControl } from "./gainer-switch-control";
 import { gainerCardTitle, gainerCardView, isGainerCard, readGainerSwitchPreferences, type GainerSwitchPreferences } from "@/src/modules/scanner/live/gainer-card-policy";
-import { ScannerPageTicker, ScannerPageTickerSelection } from "./scanner-page-ticker";
+import { ScannerPageTicker, ScannerPageTickerSelection, useWorkspaceWatchlistAccess } from "./scanner-page-ticker";
 import { ScannerRowTools, scannerToolColumnSx } from "./scanner-row-tools";
 
 import { scannerGainColor } from "../scanner-gain-color";
@@ -96,7 +97,7 @@ import { ScannerTickerDetails } from "../scanner-ticker-details";
 import { EMPTY_CHART_WORKSPACE, scannerChartWorkspace,replaceScannerChartPanel,scannerChartWorkspaceFromLayout, type ScannerChartTarget } from "../scanner-chart-workspace";
 import { PremarketPullbacksCard } from "./premarket-pullbacks-card";
 import { ScreenerHaltIndicator } from "../screener-halt-indicator";
-import { ScannerNewsDrawerProvider } from "../scanner-news-drawer-context";
+import { ScannerNewsDrawerProvider, ScannerRowNews } from "../scanner-news-drawer-context";
 import { PLATFORM_MUTATION_REQUEST_HEADER } from "@/src/modules/platform/contracts/platform-request-security";
 import type { LiveScannerRow, ScannerActiveHalt, ScannerConfiguration, ScannerKind, ScannerReadModel,
   ScannerNewsItem, ScannerSession, ScreenFilters } from "@/src/modules/scanner/live/contracts";
@@ -111,7 +112,14 @@ import { ScannerConnectionIndicator } from "../scanner-connection-indicator";
 import { MomentumSections } from "../momentum-sections";
 import { momentumSignalText } from "../momentum-signal-text";
 
-const defaultRectangles = tileToCards(defaultTile);
+const scannerDefaultRectangles = tileToCards(defaultTile);
+const watchlistDefaultRectangles = replaceDefaultBreakouts(scannerDefaultRectangles);
+const PersonalWatchlistCard = dynamic(() =>
+  import("@/app/(dashboard)/private-watchlist/personal-watchlist-card").then(module => module.PersonalWatchlistCard),
+  { loading: () => <Skeleton variant="rounded" height={64}/> },
+);
+const renderWatchlistMiniChart = (symbol: string) => <ResultMiniChart symbol={symbol}/>;
+const renderWatchlistPressRelease = (_symbol: string, news: readonly ScannerNewsItem[]) => <ScannerRowNews news={news}/>;
 const scannerToolbar = () => document.getElementById("dashboard-scanner-toolbar");
 
 const workspaceSlots={...DEFAULT_SCANNER_WORKSPACE_LAYOUT.assignments,...extraWorkspaceCardSlots};
@@ -124,6 +132,7 @@ const MOBILE_SCANNER_TABS = [
   {widget:"high-drops", label:"HOD Drops", accessibleLabel:"HOD Drops"},
   {widget:"market-events", label:"Events", accessibleLabel:"Market Events"},
   {widget:"breakouts", label:"Breakouts", accessibleLabel:"Breakouts"},
+  {widget:"watchlist", label:"Watchlist", accessibleLabel:"Watchlist"},
   {widget:"ticker-workspace", label:"Chart", accessibleLabel:"Chart"},
   {widget:"scanner-8", label:"Top Gainers", accessibleLabel:"Top Gainers"},
   {widget:"scanner-9", label:"Momentum", accessibleLabel:"Momentum"},
@@ -527,13 +536,16 @@ const ScannerPageSurface = memo(function ScannerPageSurface({ children }: {
 
 export function LiveScreenersClient({ admin=false, sample, scannersOnly=false, broker=false, brokerConnected=true }: { admin?: boolean; sample?:ScannerReadModel; scannersOnly?:boolean; broker?:boolean; brokerConnected?:boolean }) {
   const desktopLayout=!admin&&!scannersOnly;
+  const watchlistAccess=useWorkspaceWatchlistAccess();
+  const watchlistDefault=desktopLayout&&watchlistAccess;
+  const defaultRectangles=watchlistDefault?watchlistDefaultRectangles:scannerDefaultRectangles;
   const workspaceLayout=DEFAULT_SCANNER_WORKSPACE_LAYOUT;
   const mobile = useMediaQuery('(max-width:899.95px), (pointer:coarse) and (max-width:1400px)') && !admin;
   const orientation=useWorkspaceMobileOrientation(mobile);
   const landscape=orientation==='landscape';
   const chartPreferenceState=useChartPreferences();
   const {preferences:chartPreferences,ready:preferencesReady,message:preferencesMessage,ownerKey}=chartPreferenceState;
-  const mobileEditor=useMobileWorkspaceLayout(ownerKey,orientation);
+  const mobileEditor=useMobileWorkspaceLayout(ownerKey,orientation,watchlistDefault);
   const mobileLayout=mobileEditor.layout;
   const desktopStorageKey=ownerKey?`traderslink.scanner.desktop-layout.v4:${ownerKey}`:"traderslink.scanner.desktop-layout.v3";
   const [desktopState,setStored]=useState<{key:string;active:string;layouts:NamedLayout[]}>();
@@ -585,7 +597,17 @@ export function LiveScreenersClient({ admin=false, sample, scannersOnly=false, b
     try{localStorage.setItem(desktopStorageKey,JSON.stringify(next));setStored({key:desktopStorageKey,...next});setVisibilityMessage("");return true;}
     catch{setVisibilityMessage("Changes could not be saved. Your saved layout is unchanged. Try again.");return false;}
   };
+  const rectanglesFor=(layout:NamedLayout|undefined)=>{
+    if(!layout)return defaultRectangles;
+    if(watchlistDefault&&!layout.name&&sameCardPositions(layout.rectangles,scannerDefaultRectangles)&&
+      ![layout.scanners,layout.savedScanIds,layout.views,layout.sections,layout.volumeColumns,layout.gainerAutoSwitch]
+        .some(settings=>settings&&Object.keys(settings).length)){
+      return watchlistDefaultRectangles;
+    }
+    return layout.rectangles;
+  };
   const activeLayout=stored.layouts.find(item=>item.name===stored.active);
+  const activeRectangles=rectanglesFor(activeLayout);
   const cardViews=mobile&&desktopLayout?mobileLayout.views:draft?draftViews:activeLayout?.views;
   const scannerChoices=mobile&&desktopLayout?mobileLayout.scanners:draft?draftScanners:activeLayout?.scanners;
   const cardGainerSwitch=mobile&&desktopLayout?mobileLayout.gainerAutoSwitch:draft?draftGainerSwitch:activeLayout?.gainerAutoSwitch;
@@ -596,7 +618,7 @@ export function LiveScreenersClient({ admin=false, sample, scannersOnly=false, b
   const saveScannerChoice=(scanners:CardScanners,ids:CardSavedScanIds)=>{
     if(mobile&&desktopLayout){mobileEditor.update({...mobileLayout,scanners,savedScanIds:ids});return;}
     if(draft){rememberDesktop();setDraftScanners(scanners);setDraftSavedIds(ids);return;}
-    const next={name:stored.active,rectangles:activeLayout?.rectangles??defaultRectangles,
+    const next={name:stored.active,rectangles:activeRectangles,
       scanners,savedScanIds:ids,views:cardViews,sections:cardSections,volumeColumns:cardVolumeColumns,gainerAutoSwitch:cardGainerSwitch};
     saveLayouts(stored.active,[...stored.layouts.filter(item=>item.name!==stored.active),next]);
   };
@@ -605,7 +627,7 @@ export function LiveScreenersClient({ admin=false, sample, scannersOnly=false, b
     delete ids[slot];
     saveScannerChoice({...scannerChoices,[slot]:scanner},ids);
   };
-  const rectangles=draft??activeLayout?.rectangles??defaultRectangles;
+  const rectangles=draft??activeRectangles;
   const visible=mobile&&desktopLayout?mobileLayout.order:Object.keys(rectangles) as WorkspaceCardWidget[];
   const [desktopBounds,setDesktopBounds]=useState({x:0,y:0,w:0,h:0});
   // Mobile edits visibility in the same saved layout. Its stacked cards do not have desktop geometry.
@@ -622,6 +644,10 @@ export function LiveScreenersClient({ admin=false, sample, scannersOnly=false, b
       const next={...draft};
       delete next[widget];
       changeLayout(next);
+      return;
+    }
+    if(visible.length>=MAX_WORKSPACE_CARDS){
+      setVisibilityMessage("This layout already has nine cards.");
       return;
     }
     const min=minimum(widget);
@@ -715,41 +741,55 @@ export function LiveScreenersClient({ admin=false, sample, scannersOnly=false, b
   });
   const savedScans=useWorkspaceSavedScans(desktopLayout?ownerKey:undefined,activeSavedIds,broker);
   const scanName=(id:string)=>savedScans.catalogue?.scans.find(scan=>scan.id===id)?.name;
-  const extraSlot=nextExtraWorkspaceCard(visible);
+  const underCardLimit=visible.length<MAX_WORKSPACE_CARDS;
+  const extraSlot=underCardLimit?nextExtraWorkspaceCard(visible):undefined;
+  const breakoutsAvailable=underCardLimit&&!visible.includes("breakouts");
+  const watchlistAvailable=watchlistDefault&&underCardLimit&&!visible.includes("watchlist");
+  const placeNewDesktopCard=(widget:WorkspaceCardWidget)=>{
+    if(!draft)return false;
+    const size=minimum(widget);
+    const next=layoutBounds.w>=size.w&&layoutBounds.h>=size.h?placeAddedCard(draft,widget,{
+      w:Math.ceil(size.w/layoutBounds.w*layoutSize),h:Math.ceil(size.h/layoutBounds.h*layoutSize),
+    }):null;
+    if(!next){setVisibilityMessage("Make a larger opening to add this card.");return false;}
+    changeLayout(next);
+    setVisibilityMessage("");
+    return true;
+  };
   const addWorkspaceCard=(card:NewWorkspaceCard)=>{
-    if(!extraSlot||("savedScanId" in card&&!scanName(card.savedScanId)))return;
-    const scanners={...scannerChoices,[extraSlot]:"scanner" in card?readScannerChoice(card.scanner):undefined};
-    const ids={...savedScanIds,[extraSlot]:"savedScanId" in card?card.savedScanId:undefined};
-    const views={...cardViews,[extraSlot]:undefined};
-    const sections={...cardSections,[extraSlot]:undefined};
-    const volumeColumns={...cardVolumeColumns,[extraSlot]:undefined};
-    const gainerAutoSwitch={...cardGainerSwitch,[extraSlot]:undefined};
+    if("watchlist" in card){
+      if(!watchlistAvailable)return;
+      if(mobile)mobileEditor.update(toggleMobileCard(mobileLayout,"watchlist"));
+      else placeNewDesktopCard("watchlist");
+      return;
+    }
+    const slot="scanner" in card&&card.scanner==="breakouts"&&breakoutsAvailable?"breakouts":extraSlot;
+    if(!slot||("savedScanId" in card&&!scanName(card.savedScanId)))return;
+    const scanners={...scannerChoices,[slot]:"scanner" in card?readScannerChoice(card.scanner):undefined};
+    const ids={...savedScanIds,[slot]:"savedScanId" in card?card.savedScanId:undefined};
+    const views={...cardViews,[slot]:undefined};
+    const sections={...cardSections,[slot]:undefined};
+    const volumeColumns={...cardVolumeColumns,[slot]:undefined};
+    const gainerAutoSwitch={...cardGainerSwitch,[slot]:undefined};
 
     if(mobile&&desktopLayout){
       const heights={...mobileLayout.heights};
       const placement={...mobileLayout.placement};
-      delete heights[extraSlot];
-      delete placement[extraSlot];
-      mobileEditor.update({...toggleMobileCard(mobileLayout,extraSlot),scanners,savedScanIds:ids,views,sections,volumeColumns,gainerAutoSwitch,
-        heights,placement,wide:mobileLayout.wide.filter(widget=>widget!==extraSlot)});
+      delete heights[slot];
+      delete placement[slot];
+      mobileEditor.update({...toggleMobileCard(mobileLayout,slot),scanners,savedScanIds:ids,views,sections,volumeColumns,gainerAutoSwitch,
+        heights,placement,wide:mobileLayout.wide.filter(widget=>widget!==slot)});
       return;
     }
-    if(!draft)return;
-    const size=minimum(extraSlot);
-    const next=layoutBounds.w>=size.w&&layoutBounds.h>=size.h?placeAddedCard(draft,extraSlot,{
-      w:Math.ceil(size.w/layoutBounds.w*layoutSize),h:Math.ceil(size.h/layoutBounds.h*layoutSize),
-    }):null;
-    if(!next){setVisibilityMessage("Make a larger opening to add this card.");return;}
-    changeLayout(next);
+    if(!placeNewDesktopCard(slot))return;
     setDraftScanners(scanners);
     setDraftSavedIds(ids);
     setDraftViews(views);
     setDraftSections(sections);
     setDraftVolumeColumns(volumeColumns);
     setDraftGainerSwitch(gainerAutoSwitch);
-    setVisibilityMessage("");
   };
-  const addCard={available:Boolean(extraSlot),scans:savedScans.catalogue?.scans,onOpen:savedScans.refreshCatalogue,onAdd:addWorkspaceCard};
+  const addCard={available:Boolean(extraSlot),breakoutsAvailable,watchlistAvailable,scans:savedScans.catalogue?.scans,onOpen:savedScans.refreshCatalogue,onAdd:addWorkspaceCard};
   const scanUnavailable=(id:string)=>savedScans.phase==="unavailable"||savedScans.results?.[id]?.state==="unavailable"||
     Boolean(savedScans.catalogue&&!scanName(id));
   const savedScanLabel=(id:string)=>scanUnavailable(id)?"Saved scan unavailable":scanName(id)??"Saved scan";
@@ -912,7 +952,7 @@ export function LiveScreenersClient({ admin=false, sample, scannersOnly=false, b
     const views={...cardViews,[slot]:view};
     if(mobile&&desktopLayout){mobileEditor.update({...mobileLayout,views});return;}
     if(draft){rememberDesktop();setDraftViews(views);return;}
-    const next={name:stored.active,rectangles:activeLayout?.rectangles??defaultRectangles,
+    const next={name:stored.active,rectangles:activeRectangles,
       scanners:scannerChoices,savedScanIds,views,sections:cardSections,volumeColumns:cardVolumeColumns,gainerAutoSwitch:cardGainerSwitch};
     saveLayouts(stored.active,[...stored.layouts.filter(item=>item.name!==stored.active),next]);
   };
@@ -920,7 +960,7 @@ export function LiveScreenersClient({ admin=false, sample, scannersOnly=false, b
     const gainerAutoSwitch={...cardGainerSwitch,[slot]:automatic};
     if(mobile&&desktopLayout){mobileEditor.update({...mobileLayout,gainerAutoSwitch});return;}
     if(draft){rememberDesktop();setDraftGainerSwitch(gainerAutoSwitch);return;}
-    const next={name:stored.active,rectangles:activeLayout?.rectangles??defaultRectangles,
+    const next={name:stored.active,rectangles:activeRectangles,
       scanners:scannerChoices,savedScanIds,views:cardViews,sections:cardSections,volumeColumns:cardVolumeColumns,gainerAutoSwitch};
     saveLayouts(stored.active,[...stored.layouts.filter(item=>item.name!==stored.active),next]);
   };
@@ -930,7 +970,7 @@ export function LiveScreenersClient({ admin=false, sample, scannersOnly=false, b
       const volumeColumns={...cardVolumeColumns,[slot]:columns};
       if(mobile&&desktopLayout){mobileEditor.update({...mobileLayout,volumeColumns});return;}
       if(draft){rememberDesktop();setDraftVolumeColumns(volumeColumns);return;}
-      const next={name:stored.active,rectangles:activeLayout?.rectangles??defaultRectangles,
+      const next={name:stored.active,rectangles:activeRectangles,
         scanners:scannerChoices,savedScanIds,views:cardViews,sections:cardSections,volumeColumns,gainerAutoSwitch:cardGainerSwitch};
       saveLayouts(stored.active,[...stored.layouts.filter(item=>item.name!==stored.active),next]);
     };
@@ -939,7 +979,7 @@ export function LiveScreenersClient({ admin=false, sample, scannersOnly=false, b
       const sections={...cardSections,[slot]:value};
       if(mobile&&desktopLayout){mobileEditor.update({...mobileLayout,sections});return;}
       if(draft){rememberDesktop();setDraftSections(sections);return;}
-      const next={name:stored.active,rectangles:activeLayout?.rectangles??defaultRectangles,
+      const next={name:stored.active,rectangles:activeRectangles,
         scanners:scannerChoices,savedScanIds,views:cardViews,sections,volumeColumns:cardVolumeColumns,gainerAutoSwitch:cardGainerSwitch};
       saveLayouts(stored.active,[...stored.layouts.filter(item=>item.name!==stored.active),next]);
     }};
@@ -1008,7 +1048,7 @@ export function LiveScreenersClient({ admin=false, sample, scannersOnly=false, b
           setDraftSourceName(name);setLayoutName(name);
           setDraftScanners(selected?.scanners??{});setDraftSavedIds(selected?.savedScanIds??{});
           setDraftViews(selected?.views??{});setDraftSections(selected?.sections??{});setDraftVolumeColumns(selected?.volumeColumns??{});setDraftGainerSwitch(selected?.gainerAutoSwitch??{});
-          changeLayout(selected?.rectangles??defaultRectangles);
+          changeLayout(rectanglesFor(selected));
           setVisibilityMessage("");
         }}
         onCancel={()=>setDraft(null)}
@@ -1144,6 +1184,19 @@ export function LiveScreenersClient({ admin=false, sample, scannersOnly=false, b
           </WorkspaceScannerTitleContext.Provider>
         </ScannerWorkspaceCard>;
       })}
+      {desktopLayout&&showScanner("watchlist")&&<ScannerWorkspaceCard slot="slot-7" widget="watchlist">
+        {watchlistAccess
+          ? <DashboardPanel hideHeader><ScanChartScope scanId={broker?"watchlist:connected-workspace":"watchlist:trading-workspace"} initialFrame={defaultTimeframe}>
+              <PersonalWatchlistCard
+                onOpenChartDrawer={symbol=>setChartRow({symbol})}
+                onOpenWorkspaceChart={showWorkspaceChart?selectPageTicker:undefined}
+                onOpenCompanyDetails={openCompanyDetails}
+                renderMiniChart={renderWatchlistMiniChart}
+                renderPressRelease={renderWatchlistPressRelease}
+              />
+            </ScanChartScope></DashboardPanel>
+          : <DashboardPanel title="Watchlist"><Alert severity="info">Watchlist unavailable.</Alert></DashboardPanel>}
+      </ScannerWorkspaceCard>}
       {!admin&&showScanner("ticker-workspace")&&<ChartPreferencesContext.Provider value={chartPreferenceState}><ScannerCompactChart onOpenCompanyDetails={openCompanyDetails} singlePanel={broker} slot={workspaceLayout.assignments["ticker-workspace"]} symbol={pageChartsReady?compactChartSymbol:null} layout={pageCharts} onLayoutChange={setPageCharts} defaultTimeframe={defaultTimeframe} fillMobile={mobile&&desktopLayout} keepMounted={!mobile&&draft!==null} arrange={arrangingCharts} onEndArrange={endChartArrangement}/></ChartPreferencesContext.Provider>}
       {mobile&&desktopLayout&&mobileEditor.editing&&!mobileTabs&&<MobileCardResizeHandles rootRef={gridRef} layout={mobileLayout} viewport={mobileHeight} onChange={mobileEditor.update}/>}{draft&&tiled&&<ScannerLayoutHandles rectangles={draft} onChange={changeLayout} onMessage={setVisibilityMessage}/>}
     </Box></Box></ScannerNewsDrawerProvider>

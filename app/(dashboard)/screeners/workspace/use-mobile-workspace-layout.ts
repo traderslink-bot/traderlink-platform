@@ -4,20 +4,20 @@ import {mergeMobileLayoutSave,defaultMobileLayout,defaultMobileLayouts,readMobil
 type DraftSnapshot={name:string;sourceName:string;layout:MobileLayout};
 type Draft=DraftSnapshot&{history:DraftSnapshot[]};
 const snapshot=({name,sourceName,layout}:DraftSnapshot):DraftSnapshot=>({name,sourceName,layout});
-export function useMobileWorkspaceLayout(owner:string|null|undefined,orientation:MobileOrientation){
+export function useMobileWorkspaceLayout(owner:string|null|undefined,orientation:MobileOrientation,watchlistDefault=false){
  const key=owner?`traderslink.workspace.mobile.v1:${owner}`:null;
- const [state,setState]=useState<{key:string|null;value:MobileLayouts}>(()=>({key:null,value:defaultMobileLayouts()}));
+ const [state,setState]=useState<{key:string|null;value:MobileLayouts}>(()=>({key:null,value:defaultMobileLayouts(watchlistDefault)}));
  const [drafts,setDrafts]=useState<Partial<Record<MobileOrientation,Draft>>>({});
  const [error,setError]=useState('');
- useEffect(()=>{const frame=requestAnimationFrame(()=>{let value=defaultMobileLayouts();try{if(key){const saved=localStorage.getItem(key);value=readMobileLayouts(JSON.parse(saved??'null'));if(saved===null){const mode=localStorage.getItem('traderslink.scanner.mobile-layout.v1')==='tabs'?'tabs':'stacked';for(const lane of ['portrait','landscape'] as const)value[lane].layouts[0].layout.mode=mode;}}}catch{/* Defaults remain usable. */}setState({key,value});setDrafts({});setError('');});return()=>cancelAnimationFrame(frame);},[key]);
+ useEffect(()=>{const frame=requestAnimationFrame(()=>{let value=defaultMobileLayouts(watchlistDefault);try{if(key){const saved=localStorage.getItem(key);value=readMobileLayouts(JSON.parse(saved??'null'),watchlistDefault);if(saved===null){const mode=localStorage.getItem('traderslink.scanner.mobile-layout.v1')==='tabs'?'tabs':'stacked';for(const lane of ['portrait','landscape'] as const)value[lane].layouts[0].layout.mode=mode;}}}catch{/* Defaults remain usable. */}setState({key,value});setDrafts({});setError('');});return()=>cancelAnimationFrame(frame);},[key,watchlistDefault]);
  const ready=!!key&&state.key===key;
- const value=state.key===key?state.value:defaultMobileLayouts(),lane=value[orientation];
+ const value=state.key===key?state.value:defaultMobileLayouts(watchlistDefault),lane=value[orientation];
  const draft=state.key===key?drafts[orientation]:undefined;
- const layout=draft?.layout??lane.layouts.find(l=>l.name===lane.active)?.layout??defaultMobileLayout(orientation);
+ const layout=draft?.layout??lane.layouts.find(l=>l.name===lane.active)?.layout??defaultMobileLayout(orientation,watchlistDefault);
  const persist=(next:MobileLayouts)=>{
   if(!ready)return false;
   try{
-   const saved=localStorage.getItem(key!);const latest=saved===null?value:readMobileLayouts(JSON.parse(saved));
+   const saved=localStorage.getItem(key!);const latest=saved===null?value:readMobileLayouts(JSON.parse(saved),watchlistDefault);
    let merged:MobileLayouts;
    try{merged=mergeMobileLayoutSave(value,next,latest,orientation);}catch{setState({key,value:latest});setError('This layout changed in another tab. Cancel and reopen it, or save with a different name.');return false;}
    localStorage.setItem(key!,JSON.stringify(merged));setState({key,value:merged});setError('');return true;
@@ -35,7 +35,7 @@ export function useMobileWorkspaceLayout(owner:string|null|undefined,orientation
   setName:(name:string)=>{if(draft)setDrafts(old=>({...old,[orientation]:{...draft,name}}));},
   select:(name:string)=>{const selected=lane.layouts.find(l=>l.name===name);if(selected&&draft)setDrafts(old=>({...old,[orientation]:{name,sourceName:name,layout:selected.layout,history:[...draft.history.slice(-19),snapshot(draft)]}}));},
   save:()=>{if(!ready||!draft?.name.trim())return false;const name=draft.name.trim();if(!persist({...value,[orientation]:{active:name,layouts:[...lane.layouts.filter(l=>l.name!==name),{name,layout:draft.layout}]}}))return false;cancel();return true;},
-  reset:()=>update(defaultMobileLayout(orientation)),canUndo:!!draft?.history.length,
+  reset:()=>update(defaultMobileLayout(orientation,watchlistDefault)),canUndo:!!draft?.history.length,
   undo:()=>{if(draft?.history.length)setDrafts(old=>({...old,[orientation]:{...draft,...draft.history.at(-1)!,history:draft.history.slice(0,-1)}}));},
  };
 }

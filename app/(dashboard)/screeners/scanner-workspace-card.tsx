@@ -3,10 +3,16 @@ import type { ReactNode } from "react";
 import type { WorkspaceCardSlotId, WorkspaceCardWidget } from "./scanner-workspace-layout";
 
 /** Keeps every card in the Screeners workspace on one spacing contract. */
-export function ScannerWorkspaceCard({children,slot,widget,contentPaddingTop=1.25}:{
-  children:ReactNode;slot:WorkspaceCardSlotId;widget:WorkspaceCardWidget;contentPaddingTop?:number;
+export function ScannerWorkspaceCard({children,slot,widget,standalone=false,contentPaddingTop=1.25}:{
+  children:ReactNode;slot:WorkspaceCardSlotId;widget:WorkspaceCardWidget;standalone?:boolean;contentPaddingTop?:number;
 }){
-  return <Box data-scanner-workspace-card={widget} data-scanner-workspace-slot={slot} sx={{
+  return <Box data-scanner-workspace-card={widget} data-scanner-workspace-slot={slot} sx={standalone ? {
+    width:"100%",minWidth:0,
+    '& [data-traderlink-platform-dashboard-card="panel"]':{height:"auto"},
+    '& [data-traderlink-platform-dashboard-card="panel"] > .MuiCardContent-root':{
+      p:1.25,pt:contentPaddingTop,'&:last-child':{pb:1.25},
+    },
+  } : {
     gridArea:{xs:"auto",md:slot},
     height:{xs:"auto",md:"100%"},
     minHeight:0,
