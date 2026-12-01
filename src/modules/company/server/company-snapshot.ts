@@ -1,3 +1,4 @@
+import { readSharedListingIdentity } from "@/src/modules/scanner/live/server/nasdaq-universe-source";
 import { compareCompanyListing } from "../company-listing-check.mjs";
 import { companyProfileFacts, companyMetricFacts } from "../company-data-wire.mjs";
 import "server-only";
@@ -120,7 +121,7 @@ async function readPersistedCompanySnapshot(symbol: string, view: "full" | "over
   }, background: snapshot?.background === true, listingEvidence: snapshot?.listingEvidence };
 }
 
-export async function readCompanySnapshot(symbol:string, view:"full"|"overview"="full", onDemand=false) {
+async function readCompanySnapshotData(symbol:string, view:"full"|"overview"="full", onDemand=false) {
   const persisted = process.env.TRADERLINK_COMPANY_PERSISTED_READS === "1" ? await readPersistedCompanySnapshot(symbol, view) : undefined;
   const listingEvidence = persisted?.listingEvidence;
   if (persisted && !onDemand) return withListingEvidence(persisted.company, listingEvidence);
@@ -167,4 +168,14 @@ export async function readCompanySnapshot(symbol:string, view:"full"|"overview"=
     filings:saved?.filingsAvailable?saved.filings:unique,filingsAvailable:Boolean(saved?.filingsAvailable||submissions),
     preliminary:saved?.preliminary??[] as PreliminaryFigure[],
     financials:saved?.filingsAvailable?saved.financials:reportedFacts(data?.facts??{},profile?.currency,statementFilings,today)}, listingEvidence);
+}
+
+export async function readCompanySnapshot(symbol: string, view: "full" | "overview" = "full", onDemand = false) {
+  const [snapshot, listing] = await Promise.all([
+    readCompanySnapshotData(symbol, view, onDemand),
+    process.env.TRADERLINK_SCANNER_SHARED_VPS_ROSTER === "1"
+      ? readSharedListingIdentity(symbol, process.env).catch(() => undefined)
+      : undefined,
+  ]);
+  return { ...snapshot, name: snapshot.name ?? listing?.name, listing, listingSector: listing?.sector };
 }

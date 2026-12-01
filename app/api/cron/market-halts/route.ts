@@ -15,7 +15,7 @@ import { MarketHaltDiscordRepository } from "@/src/modules/news/server/market-ha
 import { MarketHaltDiscordDeliveryService } from "@/src/modules/news/server/market-halt-discord-delivery";
 import { marketHaltDirection } from "@/src/modules/news/server/market-halt-direction";
 import { filterMarketHaltsToUniverse } from "@/src/modules/news/server/market-halt-universe-filter";
-import { UniverseStore } from "@/src/modules/scanner/live/server/universe-store";
+import { openScannerUniverseStore } from "@/src/modules/scanner/live/server/universe-store";
 import { resolvePlatformDatabaseConfig } from "@/src/modules/platform/server/database/platform-database-config";
 import { listMarketHaltDashboard } from "@/src/modules/news/server/market-halt-dashboard";
 import { eodhdHaltResumptionMonitor } from "@/src/modules/news/server/eodhd-halt-resumption-monitor";
@@ -137,7 +137,7 @@ export async function GET(request: Request): Promise<Response> {
       health.fail({ runId, sources: fetched.sources });
       return Response.json({ ok: false, sources: fetched.sources }, { status: 503 });
     }
-    const universeStore=new UniverseStore(join(dirname(resolvePlatformDatabaseConfig({}).databasePath),"scanner-live-v1"));
+    const universeStore=openScannerUniverseStore(join(dirname(resolvePlatformDatabaseConfig({}).databasePath),"scanner-live-v1"));
     const dates=[...new Set(fetched.halts.map(halt=>halt.haltDateEt))];
     const universes=new Map(await Promise.all(dates.map(async date=>[date,await universeStore.readLatestOnOrBefore(date)] as const)));
     const eligibleHalts=filterMarketHaltsToUniverse(fetched.halts,universes);

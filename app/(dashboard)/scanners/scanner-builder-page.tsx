@@ -5,6 +5,9 @@ import { hasScannerDashboardAccess } from "@/src/modules/market-data/server/mark
 import { requireTraderLinkPlatformPageIdentity } from "@/src/modules/platform/server/authentication/require-platform-request-scope";
 import { withReadonlyPlatformDatabase } from "@/src/modules/platform/server/database/open-readonly-platform-database";
 import { evaluateMembershipFeature } from "@/src/modules/platform/server/membership/platform-membership-access";
+import { readSharedListingSectors } from "@/src/modules/scanner/live/server/nasdaq-universe-source";
+import { scannerUniverseStore } from "@/src/modules/scanner/live/server/runtime";
+import { easternClock } from "@/src/modules/scanner/live/sessions";
 import { CustomScannersClient } from "./custom-scanners-client";
 
 const scannerReturnScope = ({ userId, workspaceId }: { userId: string; workspaceId: string }) =>
@@ -33,15 +36,21 @@ async function addScannerTickerToWatchlist(expectedScope: string, form: FormData
   return changePrivateWatchlist({ error: null, success: null }, form);
 }
 
-export function ScannerBuilderPage({ identity, initialChoice = "blank", children }: {
+export async function ScannerBuilderPage({ identity, initialChoice = "blank", children }: {
   identity: Awaited<ReturnType<typeof requireTraderLinkPlatformPageIdentity>>;
   initialChoice?: "blank" | "live:gainers";
   children?: ReactNode;
 }) {
   const returnScope = scannerReturnScope(identity.scope);
+  const sectors = await (process.env.TRADERLINK_SCANNER_SHARED_VPS_ROSTER === "1"
+    ? readSharedListingSectors(process.env)
+    : scannerUniverseStore().readLatestOnOrBefore(easternClock(Date.now()).date).then(universe =>
+      [...new Set(universe?.stocks.flatMap(stock => stock.sector ? [stock.sector] : []))].sort()))
+    .catch(() => []);
+
   return <DashboardPage>
     {children}
-    <CustomScannersClient key={returnScope} returnScope={returnScope} initialChoice={initialChoice} verifiedLevels={process.env.TRADERLINK_SCANNER_VERIFIED_LEVELS === "1"}
+    <CustomScannersClient key={returnScope} returnScope={returnScope} initialChoice={initialChoice} sectors={sectors} verifiedLevels={process.env.TRADERLINK_SCANNER_VERIFIED_LEVELS === "1"}
       addToWatchlist={canAddToPrivateWatchlist(identity.scope.userId) ? addScannerTickerToWatchlist.bind(null, returnScope) : undefined} />
   </DashboardPage>;
 }

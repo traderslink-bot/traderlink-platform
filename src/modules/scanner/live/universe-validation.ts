@@ -23,8 +23,11 @@ function isoTimestamp(value: unknown): value is string {
 function cell(value: string): string {
   const trimmed = value.trim();
   if (!trimmed.includes('"')) return trimmed;
-  if (!/^"[^"\r\n]*"$/u.test(trimmed)) fail("csv_invalid");
-  return trimmed.slice(1,-1).trim();
+  if (!/^"(?:[^"\r\n]|"")*"$/u.test(trimmed)) fail("csv_invalid");
+  return trimmed.slice(1,-1).replaceAll('""', '"').trim();
+}
+export function encodeUniverseCsvCell(value: string): string {
+  return /[,"]/u.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value;
 }
 export function parseUniverseCsv(csv: string): readonly UniverseStock[] {
   if (typeof csv !== "string" || Buffer.byteLength(csv) > MAX_UPLOAD_BYTES || csv.includes("\0")) fail("csv_invalid");
@@ -36,7 +39,14 @@ export function parseUniverseCsv(csv: string): readonly UniverseStock[] {
     || (!withSector && !withSecurityType && header !== "symbol,exchange,market_cap")) fail("csv_invalid");
   const symbols = new Set<string>();
   return lines.slice(1).map(line => {
-    const parts = line.split(",").map(cell);
+    const fields = /(?:\s*"(?:[^"]|"")*"\s*|[^",]*)(,|$)/uy;
+    const parts: string[] = [];
+    while (true) {
+      const field = fields.exec(line);
+      if (!field || parts.length === 5) fail("csv_invalid");
+      parts.push(cell(field[1] ? field[0].slice(0, -1) : field[0]));
+      if (!field[1]) break;
+    }
     if (parts.length !== (withSecurityType ? 5 : withSector ? 4 : 3)) fail("csv_invalid");
     const [symbol, exchange, cap, sectorValue, typeValue] = parts;
     const sector = scannerSector(sectorValue);

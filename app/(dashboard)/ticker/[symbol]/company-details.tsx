@@ -76,11 +76,12 @@ export function CompanyDetails({company,news,technicalSample,aiAnalysis,initialT
       typeof value==="string"&&value.trim()?[[label,key==="currency"?value.trim().toUpperCase():["exchange","country","industry"].includes(key)?formatProfileName(value.trim()):value.trim()]]:[];
   });
   if(enriched){
-    profileRows.unshift(["Sector",enriched.sector],["Industry",enriched.industry]);
+    profileRows.unshift(["Industry",enriched.industry]);
     if(enriched.employees!==undefined)profileRows.push(["Employees",number.format(enriched.employees)]);
     if(enriched.founded)profileRows.push(["Founded",enriched.founded]);
 
   }
+  if(company.listingSector)profileRows.unshift(["Sector",company.listingSector]);
   const headquarters=company.headquarters||enriched?.headquarters;
   const fiscalYearEnd=company.fiscalYearEndLabel||enriched?.fiscalYearEnd;
   if(headquarters)profileRows.push(["Headquarters",headquarters.split(",").map(part=>formatProfileName(part.trim())).join(", ")]);

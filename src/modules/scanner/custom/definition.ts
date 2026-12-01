@@ -147,7 +147,12 @@ const exchangeChoices = new Set<string>(SCAN_EXCHANGE_CHOICES);
 function parseSelection(metric: ScanMetric, selection: unknown) {
   if (!Array.isArray(selection) || selection.length < 1 || selection.length > 100) throw Error("invalid_scan_selection");
   const items = selection.map(item => {
-    if (typeof item !== "string" || item.length > (metric === "listingIndustry" || metric === "prHeadline" ? 100 : 32)) throw Error("invalid_scan_selection");
+    if (typeof item !== "string" || item.length > (metric === "listingIndustry" || metric === "prHeadline" || metric === "listingSector" ? 100 : 32)) throw Error("invalid_scan_selection");
+    if (metric === "listingSector") {
+      const label = scannerSector(item);
+      if (!label) throw Error("invalid_scan_selection");
+      return label.toUpperCase();
+    }
     const value = item.trim().replace(/\s+/gu," ").toUpperCase();
     if (metric === "listingIndustry" || metric === "prHeadline") {
       if (!value || /[\p{Cc}\p{Cf}]/u.test(value)) throw Error("invalid_scan_selection");
@@ -156,7 +161,6 @@ function parseSelection(metric: ScanMetric, selection: unknown) {
     const valid = metric==="recentFiling" ? /^[A-Z0-9][A-Z0-9 /-]{0,23}$/.test(value) : metric === "haltCode" ? /^[A-Z0-9]{1,8}$/.test(value) : metric === "zoneState" ? Object.hasOwn(zoneStates,value) : metric === "tickerList" ? /^[A-Z][A-Z0-9.-]{0,15}$/.test(value) :
       metric === "listingExchange" ? exchangeChoices.has(value) :
         metric === "tradingSession" ? Object.hasOwn(SCAN_SESSION_LABELS, value) :
-          metric === "listingSector" ? !!scannerSector(value) :
             metric === "listingSecurityType" ? !!scannerSecurityType(value) : /^[A-Z]{2}$/.test(value);
     if (!valid) throw Error("invalid_scan_selection");
     return value;

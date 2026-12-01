@@ -21,10 +21,10 @@ import { SnapshotSessionQualifier } from "../session-qualification";
 import { DailyFloatEnricher, ScannerFloatFeed } from "./float-enrichment";
 import { LiveScannerFeed, startLiveScannerFeed } from "./live-feed";
 import { ScannerSettingsStore } from "./settings-store";
-import { UniverseStore } from "./universe-store";
+import { openScannerUniverseStore, type UniverseStore } from "./universe-store";
 import { ManualTickerStore } from "./manual-ticker-store";
 import { ListingHistory } from "./listing-history";
-import { NasdaqUniverseRefresher } from "./nasdaq-universe-source";
+import { NasdaqUniverseRefresher, readSharedScannerRoster } from "./nasdaq-universe-source";
 import { sendScannerUniverseAlert } from "./universe-alert";
 import { pacedSnapshotPass, scannerSnapshotSpacing } from "./snapshot-pacing";
 import { ScannerAuditRecorder, ScannerAuditStore } from "../audit/server/audit-store";
@@ -76,9 +76,10 @@ function configuredRuntime(inputEnvironment: NodeJS.ProcessEnv): ScannerRuntime 
     return existing;
   }
   const settings = new ScannerSettingsStore(directory);
-  const universe = new UniverseStore(directory);
+  const universe = openScannerUniverseStore(directory, environment);
   const manualTickers = new ManualTickerStore(join(directory,"manual-tickers.json"));
   const nasdaqUniverse = new NasdaqUniverseRefresher({ store: universe, history: new ListingHistory(join(directory,"listing-history.sqlite")),
+    sharedRead: environment.TRADERLINK_SCANNER_SHARED_VPS_ROSTER === "1" ? date => readSharedScannerRoster(date, environment) : undefined,
     afterImport: async date => {
       if (!environment.TRADERLINK_ALPACA_CANDLE_HISTORY_ADMIN_TOKEN) return;
       const census = await universe.read(date);
@@ -120,6 +121,7 @@ function configuredRuntime(inputEnvironment: NodeJS.ProcessEnv): ScannerRuntime 
       const exact = await universe.read(date);
       if (exact) { await sendScannerUniverseAlert({ kind:"recovered",tradingDate:date,sourceDate:date,count:exact.stocks.length,environment }); return exact; }
       const retained = await universe.readLatestOnOrBefore(date);
+      if (retained?.tradingDate === date) { await sendScannerUniverseAlert({ kind:"recovered",tradingDate:date,sourceDate:date,count:retained.stocks.length,environment }); return retained; }
       if (!retained) { await sendScannerUniverseAlert({ kind:"missing",tradingDate:date,sourceDate:null,count:0,environment }); return null; }
       await sendScannerUniverseAlert({ kind:"missing",tradingDate:date,sourceDate:retained.tradingDate,count:retained.stocks.length,environment });
       return { ...retained,tradingDate:date,sourceTradingDate:retained.tradingDate };
@@ -215,7 +217,7 @@ export function readLiveScannerMarketMovements(environment: NodeJS.ProcessEnv = 
   return configuredRuntime(environment).feed.movements();
 }
 export function scannerUniverseStore(environment: NodeJS.ProcessEnv = process.env): UniverseStore {
-  return new UniverseStore(root(environment));
+  return openScannerUniverseStore(root(environment), environment);
 }
 export function scannerSettingsStore(environment: NodeJS.ProcessEnv = process.env): ScannerSettingsStore {
   return configuredRuntime(environment).settings;

@@ -14,7 +14,7 @@ function validDate(value) {
   return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
 }
 
-export function qualifyCompanyRosterExport(input, previous, now) {
+export function qualifyCompanyRosterExport(input, previous, now, authority) {
   const { sourceDate, acceptedAtUtc, tickers, calendar } = input ?? {};
   const acceptedAt = Date.parse(acceptedAtUtc ?? "");
   const today = easternDate.format(new Date(now));
@@ -36,12 +36,14 @@ export function qualifyCompanyRosterExport(input, previous, now) {
   if (digest({ from: calendar.from, through: calendar.through, tradingDates }) !== calendar.digest) {
     throw new Error("Company roster calendar digest mismatch");
   }
-  if (previous?.sourceDate && (sourceDate < previous.sourceDate ||
+  const previousAuthority = authority === previous?.authority ? previous : null;
+  if (previousAuthority?.sourceDate && (sourceDate < previous.sourceDate ||
       (sourceDate === previous.sourceDate && acceptedAt < previous.acceptedAt))) return null;
-  if (previous?.sourceDate === sourceDate && acceptedAt === previous.acceptedAt &&
+  if (previousAuthority?.sourceDate === sourceDate && acceptedAt === previous.acceptedAt &&
       previous.membershipDigest !== membershipDigest) throw new Error("Conflicting company roster content");
   const evidence = {
     sourceDate, acceptedAt, membershipDigest,
+    ...(authority ? { authority } : {}),
     calendarFrom: calendar.from, calendarThrough: calendar.through,
     calendarDigest: calendar.digest, calendarEvidenceDigest: calendar.evidenceDigest, tradingDates,
   };
@@ -55,7 +57,7 @@ export function qualifyCompanyRosterExport(input, previous, now) {
   };
 }
 
-export async function readCompanyRosterExport({ url: inputUrl, token }, previous, now, request = fetch, listingObservedAfter) {
+export async function readCompanyRosterExport({ url: inputUrl, token }, previous, now, request = fetch, listingObservedAfter, sharedRoster) {
   const url = new URL(inputUrl);
   if (url.protocol !== "https:" || url.username || url.password || url.hash || url.search ||
       typeof token !== "string" || token.length < 32) throw new Error("Invalid company roster export configuration");
@@ -80,5 +82,7 @@ export async function readCompanyRosterExport({ url: inputUrl, token }, previous
       chunks.push(value);
     }
   } finally { await reader.cancel().catch(() => {}); }
-  return qualifyCompanyRosterExport(JSON.parse(Buffer.concat(chunks, length).toString("utf8")), previous, now);
+  const exported = JSON.parse(Buffer.concat(chunks, length).toString("utf8"));
+  if (sharedRoster) return qualifyCompanyRosterExport({ calendar: exported.calendar, ...sharedRoster() }, previous, now, "vps-master");
+  return qualifyCompanyRosterExport(exported, previous, now);
 }
