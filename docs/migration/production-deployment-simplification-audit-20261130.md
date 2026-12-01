@@ -73,3 +73,12 @@ F. Adopt only after owner authorization and successful acceptance. Reconcile dep
 ## Explicit unknowns and safety boundary
 
 This is an initial source audit, not a complete certification. The private installed pre-deploy gate, signer and recovery inventory records, live database file/table sizes, actual backup inventory, current migration/activation completion, branch protection and end-to-end failure/recovery performance remain unverified. Source-based findings must not be used to bypass a live safety refusal. This branch has no workflow or runtime changes and must not be merged or deployed during the active release.
+
+
+## Diagnostic helper and CI follow-up
+
+The branch includes `scripts/diagnostics/sqlite-storage-audit.py`, an optional operator diagnostic, not an application dependency or release controller. Its default mode reads file metadata only. It reports live main-file apparent/allocated bytes, WAL/SHM/journal sizes and filesystem capacity/usage. It neither opens the live SQLite connection nor creates a backup. The optional DBSTAT mode requires an existing verified, standalone offline database and explicit offline confirmation; it rejects the specified live database or a hard link and refuses snapshots with sidecars. It outputs object names and aggregate sizes, not application rows. DBSTAT availability depends on the SQLite build; an unsupported or failed query is not evidence of zero usage. Its SQLite progress deadline is best effort, not a hard wall-clock guarantee. Use an external process timeout for large offline analysis. Never run the offline scan during a production cutover or against a writable database. Operator must independently establish snapshot isolation; a different inode alone does not prove that the file is offline.
+
+Targeted fixture verification passed for metadata reporting, DBSTAT attribution, free-page accounting, unchanged database hashes, missing-confirmation rejection, live/hardlink rejection and sidecar rejection. No production database or backup was scanned. No broad regression suite was started for this isolated diagnostic.
+
+GitHub CI configuration triggers main-push CI and selected PR-ready CI. Deployment admission must use verified evidence for the exact release identity before mutable production actions; ensure the final PR and merge/dispatch rules provide that guarantee. This audit connection could not read main branch protection, so enforcement and bypass settings remain an explicit owner-side verification requirement. Do not infer branch protection merely from passing CI history.
