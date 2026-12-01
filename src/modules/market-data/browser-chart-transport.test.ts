@@ -70,11 +70,17 @@ it("closes an old live stream before forwarding another source's frame and cance
   }))));
   const response = await proxyAlpacaChart(request(), true);
   const reader = response.body!.getReader();
-  const pending = reader.read();
-  state.selection = { provider: "moomoo", revision: 1 };
-  enqueue(new TextEncoder().encode('event: price\ndata: {"price":0.0288}\n\n'));
-  expect(await pending).toEqual({ done: true, value: undefined });
-  expect(cancelled).toHaveBeenCalledTimes(1);
+  try {
+    const opening = await reader.read();
+    expect(new TextDecoder().decode(opening.value)).toBe("retry: 3000\n\n");
+    const pending = reader.read();
+    state.selection = { provider: "moomoo", revision: 1 };
+    enqueue(new TextEncoder().encode('event: price\ndata: {"price":0.0288,"time":"2026-11-19T14:30:00Z"}\n\n'));
+    expect(await pending).toEqual({ done: true, value: undefined });
+    expect(cancelled).toHaveBeenCalledTimes(1);
+  } finally {
+    await reader.cancel();
+  }
 });
 
 it("does not expose source data without the existing login boundary", async () => {
@@ -91,7 +97,8 @@ it('does not forward either source failure bodies, routing headers or error stre
  state.selection={provider:'moomoo',revision:1};state.alternative.mockResolvedValue(Response.json({message:'moomoo private-value'},{status:503,headers:{'x-provider':'moomoo'}}));
  response=await proxyAlpacaChart(request(),false);expect(response.status).toBe(503);expect(await response.json()).toEqual({error:'chart_unavailable'});expect(response.headers.get('x-provider')).toBeNull();
  state.selection={provider:'alpaca',revision:2};vi.stubGlobal('fetch',vi.fn<typeof fetch>(async()=>new Response('event: error\ndata: {"message":"Alpaca private-value","provider":"alpaca"}\n\n')));
- response=await proxyAlpacaChart(request(),true);expect(await response.text()).toBe('event: status\ndata: {"state":"unavailable"}\n\n');
+ response=await proxyAlpacaChart(request(),true);
+ expect(await response.text()).toBe('retry: 3000\n\nevent: status\ndata: {"state":"unavailable"}\n\n');
 });
 
 it('keeps nested metadata out of paged primary and alternate histories without changing candles or sessions',async()=>{
