@@ -11,6 +11,7 @@ import type { Metadata } from "next";
 
 import { createJournalAdminReadContext } from "@/src/modules/journal/server/administration/journal-admin-read-helpers";
 import { PlatformAdminSystemService } from "@/src/modules/platform/server/administration/platform-admin-system-service";
+import { readPlatformAdminStorageReport } from "@/src/modules/platform/server/administration/platform-admin-storage-report";
 import { PlatformDashboardMemberAccessRepository } from "@/src/modules/platform/server/authentication/platform-dashboard-member-access-repository";
 import { withJournalAdminPageDatabase } from "@/src/modules/platform/server/administration/require-journal-admin-page";
 import {
@@ -47,9 +48,11 @@ export default async function JournalAdminSystemPage() {
   const state = await withJournalAdminPageDatabase((database, scope) => Object.freeze({
     system: new PlatformAdminSystemService(createJournalAdminReadContext({ database, scope })).read(),
     dashboardMemberAccess: new PlatformDashboardMemberAccessRepository(database).read(),
+    storageReport: readPlatformAdminStorageReport(database.name),
   }));
   const system = state.system;
   const fileDetails = system.storage.fileDetails;
+  const report = state.storageReport.status === "available" ? state.storageReport.report : null;
   return (
     <JournalAdminPage>
       <JournalAdminPageHeader
@@ -89,6 +92,65 @@ export default async function JournalAdminSystemPage() {
           <Typography color="text.secondary" variant="caption">
             File sizes do not identify which tables consume the space. This overview does not run a table-size scan or create a database backup.
           </Typography>
+        </Stack>
+      </JournalAdminPanel>
+
+      <JournalAdminPanel title="Database space breakdown and history">
+        <Stack spacing={2}>
+          <Typography color="text.secondary" variant="body2">
+            Detailed measurements come from an offline database snapshot, not a scan of the live application. Opening this page only reads an existing report.
+          </Typography>
+          {report ? (
+            <>
+              {report.freshness === "stale" ? <Alert severity="warning">The database snapshot is more than seven days old. The breakdown may no longer represent current storage.</Alert> : null}
+              {report.latest.schemaSha256 !== system.schema.schemaDigest ? <Alert severity="info">This report describes a different database schema from the one currently in use.</Alert> : null}
+              <Typography color="text.secondary" variant="caption">
+                Snapshot: {formatAdminUtc(report.latest.snapshotCapturedAtUtc)} · Measured: {formatAdminUtc(report.latest.measuredAtUtc)}
+              </Typography>
+              <JournalAdminMetricGrid>
+                <JournalAdminMetricCard caption="Database size at snapshot time" label="Snapshot size" value={formatAdminBytes(report.latest.databaseBytes)} />
+                <JournalAdminMetricCard caption="Free pages SQLite can reuse; not necessarily recoverable disk space" label="Reusable database space" value={formatAdminBytes(report.latest.freelistBytes)} />
+                <JournalAdminMetricCard caption="Tables, indexes and internal B-tree allocations" label="Allocated B-trees" value={formatAdminBytes(report.latest.btreeBytes)} />
+                <JournalAdminMetricCard caption="Internal B-trees and other unattributed pages" label="Other space" value={formatAdminBytes(report.internalBytes + report.latest.unattributedBytes)} />
+              </JournalAdminMetricGrid>
+              <Typography variant="subtitle2">Largest tables and their indexes</Typography>
+              <JournalAdminTable>
+                <Table size="small">
+                  <TableHead><TableRow><TableCell>Table</TableCell><TableCell align="right">Table size</TableCell><TableCell align="right">Indexes</TableCell><TableCell align="right">Total</TableCell></TableRow></TableHead>
+                  <TableBody>
+                    {report.tables.slice(0, 20).map(table => (
+                      <TableRow key={table.name}>
+                        <TableCell sx={{ overflowWrap: "anywhere" }}>{table.name}</TableCell>
+                        <TableCell align="right">{formatAdminBytes(table.tableBytes)}</TableCell>
+                        <TableCell align="right">{formatAdminBytes(table.indexBytes)}</TableCell>
+                        <TableCell align="right">{formatAdminBytes(table.totalBytes)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </JournalAdminTable>
+              <Typography color="text.secondary" variant="caption">Showing up to 20 of {formatAdminInteger(report.tables.length)} measured table groups, ordered by combined size. Index storage is included in the total.</Typography>
+              <Box component="details">
+                <Typography component="summary" sx={{ cursor: "pointer", fontWeight: 700, mb: 1 }}>Storage history ({formatAdminInteger(report.history.length)} snapshots)</Typography>
+                <JournalAdminTable>
+                  <Table size="small">
+                    <TableHead><TableRow><TableCell>Snapshot date</TableCell><TableCell align="right">Database size</TableCell><TableCell align="right">Reusable space</TableCell></TableRow></TableHead>
+                    <TableBody>
+                      {[...report.history].reverse().map(sample => (
+                        <TableRow key={sample.snapshotCapturedAtUtc}>
+                          <TableCell>{formatAdminUtc(sample.snapshotCapturedAtUtc)}</TableCell>
+                          <TableCell align="right">{formatAdminBytes(sample.databaseBytes)}</TableCell>
+                          <TableCell align="right">{formatAdminBytes(sample.freelistBytes)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </JournalAdminTable>
+              </Box>
+            </>
+          ) : (
+            <Alert severity="info">{state.storageReport.status === "not_collected" ? "No detailed storage report is available yet. The current file sizes are shown above; this page does not start a database scan." : "The detailed storage report could not be read or validated. No unverified measurements are displayed."}</Alert>
+          )}
         </Stack>
       </JournalAdminPanel>
 
