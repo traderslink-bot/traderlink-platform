@@ -125,4 +125,14 @@ async function handler(request: Request, ctx: Context) {
     return reply({ error: "Analysis is temporarily unavailable." }, 503);
   }
 }
-export { handler as GET, handler as POST, handler as PATCH };
+export async function GET(request: Request, context: Context) {
+  return handler(request, context);
+}
+
+export async function POST(request: Request, context: Context) {
+  return handler(request, context);
+}
+
+export async function PATCH(request: Request, context: Context) {
+  return handler(request, context);
+}
