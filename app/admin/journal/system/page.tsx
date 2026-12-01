@@ -49,6 +49,7 @@ export default async function JournalAdminSystemPage() {
     dashboardMemberAccess: new PlatformDashboardMemberAccessRepository(database).read(),
   }));
   const system = state.system;
+  const fileDetails = system.storage.fileDetails;
   return (
     <JournalAdminPage>
       <JournalAdminPageHeader
@@ -69,6 +70,22 @@ export default async function JournalAdminSystemPage() {
             <JournalAdminMetricCard caption="Space available to the application" label="Available storage" value={formatAdminBytes(system.storage.volumeFreeBytes)} />
           </JournalAdminMetricGrid>
           {system.storage.note ? <Alert severity="info">{system.storage.note}</Alert> : null}
+          {fileDetails ? (
+            <Box component="details">
+              <Typography component="summary" sx={{ cursor: "pointer", fontWeight: 700, mb: 1 }}>Show storage file details</Typography>
+              <JournalAdminMetricGrid>
+                <JournalAdminMetricCard caption="Disk blocks allocated to the main database file" label="Database allocated" value={formatAdminBytes(fileDetails.databaseAllocatedBytes)} />
+                <JournalAdminMetricCard caption="Disk blocks allocated to the write-ahead log" label="WAL allocated" value={formatAdminBytes(fileDetails.walAllocatedBytes)} />
+                <JournalAdminMetricCard caption="SQLite shared-memory sidecar" label="Shared memory file" value={formatAdminBytes(fileDetails.shmBytes)} />
+                <JournalAdminMetricCard caption="SQLite rollback journal, if present" label="Rollback journal" value={formatAdminBytes(fileDetails.journalBytes)} />
+                <JournalAdminMetricCard caption="All used space on the database filesystem, not just SQLite" label="Filesystem used" value={formatAdminBytes(fileDetails.volumeUsedBytes)} />
+              </JournalAdminMetricGrid>
+              <Typography color="text.secondary" variant="body2" sx={{ mt: 1.5 }}>
+                The apparent file size can differ from allocated disk space. The filesystem total also includes files outside the database. Measurements are approximate observations, not an atomic database snapshot.
+              </Typography>
+              <Typography color="text.secondary" variant="caption">Measured: {formatAdminUtc(fileDetails.measuredAtUtc)}</Typography>
+            </Box>
+          ) : null}
           <Typography color="text.secondary" variant="caption">
             File sizes do not identify which tables consume the space. This overview does not run a table-size scan or create a database backup.
           </Typography>

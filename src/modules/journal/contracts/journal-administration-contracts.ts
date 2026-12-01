@@ -365,6 +365,14 @@ export type JournalAdminSystemStatus = Readonly<{
     volumeTotalBytes: number | null;
     volumeFreeBytes: number | null;
     note: string | null;
+    fileDetails?: Readonly<{
+      measuredAtUtc: string;
+      databaseAllocatedBytes: number | null;
+      walAllocatedBytes: number | null;
+      shmBytes: number | null;
+      journalBytes: number | null;
+      volumeUsedBytes: number | null;
+    }>;
   }>;
   processing: Readonly<{
     machineProcessingCount: number;

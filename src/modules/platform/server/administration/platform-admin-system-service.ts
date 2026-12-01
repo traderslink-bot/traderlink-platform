@@ -1,6 +1,3 @@
-import { existsSync, statfsSync, statSync } from "node:fs";
-import { dirname } from "node:path";
-
 import type {
   JournalAdminOperationSummary,
   JournalAdminSystemStatus,
@@ -12,6 +9,7 @@ import {
   type JournalAdminReadContext,
 } from "@/src/modules/journal/server/administration/journal-admin-read-helpers";
 import { readAppliedPlatformMigrations } from "../database/platform-migration-registry";
+import { readPlatformAdminStorageMetadata } from "./platform-admin-storage-metadata";
 
 type ProcessingRow = Readonly<{
   machine_processing_count: number;
@@ -41,9 +39,12 @@ function percentile(values: readonly number[], percentileValue: number): number 
 }
 
 function safeApplicationVersion(environment: NodeJS.ProcessEnv): string | null {
-  const candidate = environment.VERCEL_GIT_COMMIT_SHA ??
-    environment.TRADERLINK_APPLICATION_VERSION ??
-    environment.npm_package_version ?? null;
+  const railwayCommit = environment.RAILWAY_GIT_COMMIT_SHA;
+  const candidate = railwayCommit && /^[0-9a-f]{40}$/u.test(railwayCommit)
+    ? railwayCommit
+    : environment.VERCEL_GIT_COMMIT_SHA ??
+      environment.TRADERLINK_APPLICATION_VERSION ??
+      environment.npm_package_version ?? null;
   return candidate && candidate.length <= 120 &&
       !/[\u0000-\u001f\u007f]/u.test(candidate)
     ? candidate
@@ -69,27 +70,7 @@ export class PlatformAdminSystemService {
 
   read(): JournalAdminSystemStatus {
     const migrations = readAppliedPlatformMigrations(this.context.database);
-    let databaseBytes: number | null = null;
-    let walBytes: number | null = null;
-    let volumeTotalBytes: number | null = null;
-    let volumeFreeBytes: number | null = null;
-    let storageNote: string | null = null;
-    try {
-      const databasePath = this.context.database.name;
-      databaseBytes = statSync(databasePath).size;
-      const walPath = `${databasePath}-wal`;
-      walBytes = existsSync(walPath) ? statSync(walPath).size : 0;
-      const volume = statfsSync(dirname(databasePath));
-      volumeTotalBytes = Number(volume.blocks) * Number(volume.bsize);
-      volumeFreeBytes = Number(volume.bavail) * Number(volume.bsize);
-      if (!Number.isSafeInteger(volumeTotalBytes) || !Number.isSafeInteger(volumeFreeBytes)) {
-        volumeTotalBytes = null;
-        volumeFreeBytes = null;
-        storageNote = "Volume capacity is unavailable on this runtime.";
-      }
-    } catch {
-      storageNote = "Storage measurements are unavailable on this runtime.";
-    }
+    const storage = readPlatformAdminStorageMetadata(this.context.database.name);
     const processing = this.context.database.prepare<[], ProcessingRow>(`SELECT
   COALESCE(SUM(CASE WHEN current_state IN ('received', 'inspecting', 'committing') THEN 1 ELSE 0 END), 0)
     AS machine_processing_count,
@@ -142,7 +123,7 @@ ORDER BY created_at_utc DESC, operational_event_id DESC LIMIT 50`).all()
       ),
     });
     return Object.freeze({
-      coverage: journalAdminCoverage(this.context, storageNote),
+      coverage: journalAdminCoverage(this.context, storage.note),
       application: Object.freeze({
         environment: environmentLabel(this.environment),
         version: safeApplicationVersion(this.environment),
@@ -153,13 +134,7 @@ ORDER BY created_at_utc DESC, operational_event_id DESC LIMIT 50`).all()
         schemaDigest: migrations.at(-1)?.post_schema_sha256 ?? null,
         driftState: "verified_at_open" as const,
       }),
-      storage: Object.freeze({
-        databaseBytes,
-        walBytes,
-        volumeTotalBytes,
-        volumeFreeBytes,
-        note: storageNote,
-      }),
+      storage,
       processing: Object.freeze({
         machineProcessingCount: processing.machine_processing_count,
         userWaitingCount: processing.user_waiting_count,
