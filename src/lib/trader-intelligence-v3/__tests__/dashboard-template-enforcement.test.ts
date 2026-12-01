@@ -65,6 +65,7 @@ const reviewedFeaturePanelFiles = new Set([
 
 const pressReleaseDrawerFile = join(dashboardRoot, "press-releases", "press-release-article-drawer.tsx");
 const reviewedSharedPressReleaseDrawerConsumers = [
+  join(dashboardRoot, "screeners", "market-events-settings-control.tsx"),
   join(dashboardRoot, "screeners", "screener-press-release-board.tsx"),
   join(dashboardRoot, "screeners", "workspace", "screener-press-release-board.tsx"),
 ];
@@ -196,7 +197,7 @@ describe("TraderLink Platform dashboard template enforcement", () => {
     for (const path of reviewedSharedPressReleaseDrawerConsumers) {
       const source = readFileSync(path, "utf8");
       expect(source).toMatch(
-        /import\s*\{[^}]*\bPressReleaseDrawer\b[^}]*\}\s*from\s*["']@\/app\/\(dashboard\)\/press-releases\/press-release-article-drawer["']/,
+        /import\s*\{[^}]*\bPressReleaseDrawer\b[^}]*\}\s*from\s*["'](?:@\/app\/\(dashboard\)\/|\.\.\/)press-releases\/press-release-article-drawer["']/,
       );
     }
   });

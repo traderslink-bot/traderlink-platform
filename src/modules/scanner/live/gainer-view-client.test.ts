@@ -344,7 +344,7 @@ describe("compact scanner grid and full view", () => {
     const page = await mount({...initial, gainers: scannerRows, dayGainers: scannerRows, momentum: scannerRows});
     expect(page.container.querySelectorAll('[data-pr-instance]').length).toBe(1);
     expect(page.container.querySelectorAll('[data-scanner-workspace-card]').length).toBe(7);
-    for (const [label,columnCount] of [["Top Gainers",11],["Momentum",15]] as const) {
+    for (const [label,columnCount] of [["Top Gainers",13],["Momentum",15]] as const) {
       const table = page.container.querySelector(`table[aria-label="${label} compact stocks"]`)!;
       expect(table.querySelectorAll('thead th').length).toBe(columnCount);
       expect(table.querySelector('thead')?.textContent).not.toContain('$ × Vol');
@@ -363,7 +363,8 @@ describe("compact scanner grid and full view", () => {
       expect(table.textContent).toContain('Float');
       const headers=[...table.querySelectorAll("thead th")].map(cell=>cell.textContent);
       if(label==="Top Gainers"){
-        expect(headers.indexOf("LOD")).toBe(headers.indexOf("HOD")+1);
+        expect(headers.slice(headers.indexOf("RVOL") + 1, headers.indexOf("RVOL") + 5))
+          .toEqual(["HOD", "FROM HOD", "LOD", "FROM LOD"]);
         expect(row.children[headers.indexOf("LOD")].textContent).toBe("$1.50");
       }
       expect(table.querySelector('[data-scanner-expanded-chart="TEST"] [aria-label="TEST mini chart"]')).not.toBeNull();
