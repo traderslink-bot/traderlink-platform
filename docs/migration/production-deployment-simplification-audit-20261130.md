@@ -1,0 +1,75 @@
+# Production deployment simplification — initial architecture audit
+
+Date: 2026-11-30 (Toronto)
+Status: Phase 1 findings and proposed architecture; not approved for production adoption.
+Inspected source baseline: `21500d40cb605c8be6f8be056aaf1ddb535b99d5`.
+
+## Objective and scope
+
+Provide an owner-operated, deterministic production deployment procedure, independent of AI chat coordination. Preserve direct-to-production deployments, existing account-based private feature review, member access restrictions, database integrity and the single-writer persistent-volume architecture. No mandatory staging deployment. No production mutation is part of this audit.
+
+This public repository record contains source-based findings only. Live operational observations, storage measurements, credentials, member data, backup evidence and private recovery records must remain outside the public repository.
+
+## Verified repository findings
+
+| Area | Source evidence | Initial disposition |
+|---|---|---|
+| Deployment invocation | `AGENTS.md`, `railway.json` | Establish one canonical production path; separate build/publish authorization from deployment execution. |
+| Legacy command | `package.json`, `scripts/guard-production-deploy.cjs` | The existing `deploy:prod` command targets the legacy Vercel project. Disambiguate without breaking the independent website workflow. |
+| CI | `.github/workflows/ci.yml` | Existing full tests and architecture proofs run on main pushes and ready_for_review. Audit the exact-commit gating and PR update coverage; retain the final safety gate. Align validation with the production runtime, presently Node 24 rather than CI's Node 22. |
+| Runtime | `Dockerfile`, `railway.json` | Docker standalone Next.js service with health check and single-writer constraints. Preserve zero overlap and the persistent volume until an independently accepted change proves an alternative safe. |
+| Pre-deployment | `railway.json` | Pre-deploy gate is supplied through an environment-held encoded program. Its exact installed implementation and approval lifecycle still require private review. Railway pre-deploy containers cannot directly mount the SQLite volume. |
+| Migration ledger | `src/modules/platform/server/database/run-platform-migrations.ts`, `platform-migration-manifest.ts` | Reuse the existing checksummed ordered ledger, schema digest, transaction and FK-aware migration runner. Do not replace it with a new migration framework. Classify pending migrations by behavior and reviewed compatibility. |
+| Existing maintenance runner | `src/modules/platform/server/database/run-hosted-platform-migration-maintenance.ts` | Existing implementation is limited to the latest single migration and creates backup/restore verification copies. Determine whether this can be generalized instead of duplicating it. |
+| Backup and restore | `src/modules/platform/server/database/platform-database-backup.ts` | Retain consistent backup, restoration proof, registry and integrity checks. Measure repeated full-table counts, hashes and verification scans before proposing removal of any independent proof. |
+| Release-specific protocol | `scripts/platform/combined-210-*`, `combined-211-*`, `combined-213-*`, `build-combined-213-release-20261130.cjs` | Consolidation candidate: explicit version-specific control records, role names, schema hashes, review inputs and image packaging. Keep evidence pinned to the immutable release, but use versioned data and a stable engine rather than duplicating orchestration. |
+| Maintenance window | commit `b4eca846aa418ffc21b2ef6b70f13dd99ebb2e89` | Correction replaced a hardcoded historical window with bounded validation of the active window. Use configurable, validated authorization intervals; avoid source edits solely to change dates. |
+| Readiness | `app/api/platform/health/route.ts`, `scripts/platform/combined-213-keeper-20261130.cjs` | Keeper deliberately returns HTTP 200 while application startup and database access are held. Preserve its reachability where required, but the controller must never treat HTTP 200 or Railway SUCCESS alone as application readiness. |
+| Privacy | `docs/migration/platform-213-erasure-scope-evidence-20261130.json`, `docs/migration/partner-alert-erasure-profile-qualification.json` | Preserve erasure, tombstones, retention and restore constraints. Any changed signature/approval design needs independent review; do not bypass it. |
+| Resource verification | `scripts/platform/combined-213-resource-collector-20261130.py`, Docker image census stage | Determine which proofs are reusable for the exact artifact and which genuinely require fresh runtime measurements. Avoid repeating immutable image evidence; keep capacity checks for live operations. |
+| Feature review | Existing authorization and feature preview source/docs | Preserve production-first account-scoped feature review. Confirm the exact access boundaries and acceptance tests before changing release infrastructure. |
+
+## Storage workstream
+
+Source inspection shows that the schema-213 offline runner maintains a live database, a full backup on persistent storage and a full offline migration copy in temporary storage. Earlier maintenance tooling can create a backup and a restore-verification database in the configured checkpoint directory. Copies, WAL and filesystem allocation are distinct from the size of the live SQLite main file. Do not infer the actual database footprint from volume capacity or service disk metrics.
+
+Obtain the following aggregate-only evidence through an approved operator:
+
+1. Main database apparent and allocated bytes; WAL, SHM and rollback journal sizes.
+2. Filesystem used, available and capacity figures for persistent and temporary filesystems; inventory other database and recovery copies without exposing private paths or values.
+3. From an existing verified standalone offline snapshot, SQLite page size, page count, freelist count and DBSTAT B-tree allocation grouped by table and index. A scan of a large live database may hold a read snapshot and interfere with WAL checkpointing; do not run it during a cutover.
+4. Rank actual table/index allocations, review growth/retention by owning module and distinguish durable user records, cacheable derived data, logs, revisions and unused pages. Quantify what is recoverable before considering compaction.
+5. Review market candle caches, news revisions, scanner/telemetry histories, stored analysis payloads, indexes and historical backups as hypotheses, not established causes.
+6. Do not delete files or run VACUUM, checkpoint/truncate or data pruning as part of diagnosis. A later cleanup/compaction plan requires capacity, recovery, compatibility, privacy/retention and owner review.
+
+## Proposed minimum architecture
+
+- Keep the existing canonical migration engine and registry; make release metadata describe required suffix, schema identity, compatibility and exceptional operations.
+- One manually dispatched GitHub Actions production workflow, with exact immutable release identity and required CI evidence. GitHub workflow concurrency is not a database lock and cannot stop independent Railway or SSH operations; establish a durable shared release lock and a canonical admission path.
+- A small persistent release state machine: prepared, admitted, build qualified, recovery verified (when required), maintenance held (when required), migrated, verified, writes admitted, ready, completed; explicit blocked/recovery states. Persist enough state for safe idempotent resumption after runner loss. Never automatically replay an ambiguous irreversible action.
+- Separate build preparation from the volume-mounted startup/maintenance actions. Qualify artifacts and other static prerequisites while the current app is serving; preserve the exclusive writer and check current capacity before mutable steps.
+- Standard releases: verify immutable release and compatibility; no schema-change rehearsal or full database copying solely because a deployment occurs, provided current requirements permit it.
+- Compatible migrations: verified recovery protection, reviewed migration classification, applicable isolated rehearsal, exclusive controlled execution and post-migration verification.
+- High-risk/unknown migrations: additional explicit approval and maintenance/recovery controls; no silent downgrade to the compatible path.
+- Bind authorization and recovery evidence to the exact release, target and approved interval through validated metadata. Approval/signing authority must not be silently replaced by the workflow itself.
+- Return independent machine-verifiable results for exact release, database ledger/digest, maintenance exit and application readiness; preserve worker and authorization checks.
+- Protect production from competing auto-deployment paths. Choose the final trigger strategy only after auditing the installed gate and existing Railway/GitHub permissions. Do not change production triggers now.
+- Keep feature enablement separate from deployment. Existing owner-only testing and later member release remain independent.
+
+## Implementation checkpoints
+
+A. Finish the private operations audit: installed gate, signer/inventory ownership and renewal, prior failed-attempt state, recovery catalog, runtime health contract, feature gate inventory, exact CI and branch protection status, artifact retention and provider API/CLI limits. Reconcile the ongoing release before implementation or production access.
+
+B. Build and test the reusable release descriptor, classification, durable lock/state transitions and read-only preflight with existing source. Use an isolated branch; target checks only while coding.
+
+C. Consolidate migration/backup/recovery adapters and qualify them with isolated fixtures, including interrupted steps, non-compatible changes, backup restoration and the boundary after new writes.
+
+D. Implement the owner dispatch workflow and operator documentation. Verify exact approved commit, progress, failure reason and supported recovery. Do not require a manual commit SHA, service ID or database command from the owner.
+
+E. Acceptance: standard release, compatible migration, high-risk migration, failed preflight/build/migration, interruption and resumption, competing requests, expired authorization, previous unresolved attempt, compatible app rollback, safe recovery, preserved feature restrictions, readiness versus maintenance. Reuse valid CI and run broad checks only at acceptance checkpoints. No mandatory staging application release; isolated databases and temporary test infrastructure are permitted.
+
+F. Adopt only after owner authorization and successful acceptance. Reconcile deployment triggers and update AGENTS.md, remove obsolete runtime orchestration only when proven unused, preserve historical evidence, and demonstrate an owner-operated release.
+
+## Explicit unknowns and safety boundary
+
+This is an initial source audit, not a complete certification. The private installed pre-deploy gate, signer and recovery inventory records, live database file/table sizes, actual backup inventory, current migration/activation completion, branch protection and end-to-end failure/recovery performance remain unverified. Source-based findings must not be used to bypass a live safety refusal. This branch has no workflow or runtime changes and must not be merged or deployed during the active release.
