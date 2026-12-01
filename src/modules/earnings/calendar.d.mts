@@ -2,6 +2,7 @@ export type CalendarView = "month" | "week" | "day";
 export type EarningsTiming = "before" | "during" | "after" | null;
 export type EarningsEvent = {
   symbol: string;
+  companyName?: string;
   date: string;
   timing: EarningsTiming;
   quarter: number | null;
@@ -12,7 +13,7 @@ export type EarningsEvent = {
   revenueActual: number | null;
 };
 export type EarningsRange = { from: string; to: string };
-export type EarningsMonth = EarningsRange & { events: EarningsEvent[] };
+export type EarningsMonth = EarningsRange & { events: EarningsEvent[]; source?: "Stock Analysis"; coveredDates?: string[] };
 export function earningsToday(now?: Date): string;
 export function addDays(day: string, amount: number): string;
 export function shiftMonth(month: string, amount: number): string;

@@ -1,3 +1,4 @@
+import { startCompanyEarningsWriter } from "../src/modules/earnings/company-earnings-store.mjs";
 import { earningsMonthRange, normalizeEarnings } from "../src/modules/earnings/calendar.mjs";
 import { companyWireResource, encodeCompanyData } from '../src/modules/company/company-data-wire.mjs';
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -24,7 +25,9 @@ if ((storePath && !isAbsolute(storePath)) || (rosterPath && (!storePath || !isAb
     (rosterExport && (!storePath || rosterPath))) {
   throw Error("Invalid company refresh storage configuration");
 }
-const store = storePath ? openCompanyRecordStore(storePath) : null;
+const earningsSocket = process.env.TRADERLINK_COMPANY_EARNINGS_SOCKET;
+if (earningsSocket && !storePath) throw Error("The earnings writer requires the company record store");
+const store = storePath ? openCompanyRecordStore(storePath, { earnings: Boolean(earningsSocket) }) : null;
 const snapshotPath = "/traderslink/v1/company/snapshots";
 const profileHistoryPath = "/traderslink/v1/company/profile-history";
 const secHeaders = { "User-Agent": "TradersLink company research support@traderslink.pro", Accept: "application/json" };
@@ -232,6 +235,12 @@ const server = createServer(async (request, response) => {
   const kind = wireKind ?? url.searchParams.get("kind") ?? "";
   if (!fullAccess && kind !== "profile") return reply(403, "{}");
   const key = url.searchParams.get(wireKind?"id":"key") ?? "";
+  if (kind === "earnings" && store?.earnings?.ready()) {
+    const range = earningsMonthRange(key);
+    if (!range) return reply(400, "{}");
+    try { return reply(200, JSON.stringify(store.earnings.read(range))); }
+    catch { return reply(503, "{}"); }
+  }
   const {status, data} = await readProvider(kind, key);
   if(wireKind&&status===200){
     try{return reply(status,JSON.stringify(encodeCompanyData(wireKind,JSON.parse(data))));}
@@ -239,6 +248,7 @@ const server = createServer(async (request, response) => {
   }
   return reply(status, data);
 });
+if (earningsSocket) await startCompanyEarningsWriter(earningsSocket, store.earnings);
 server.listen(3043, "127.0.0.1");
 if (rosterPath || rosterExport) startCompanyRefreshWorker({
   store,

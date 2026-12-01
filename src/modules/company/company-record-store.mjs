@@ -1,3 +1,4 @@
+import { openCompanyEarnings } from "../earnings/company-earnings-store.mjs";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { compareCompanyListing, companyListingEvidenceMaxAge, latestCompanyListingSession } from "./company-listing-check.mjs";
@@ -12,7 +13,7 @@ const maxPayloadBytes = 16 * 1024 * 1024;
  * A company store owns its database. A single transaction publishes each
  * source version and settles its job. Revisions pin a multi-request read.
  */
-export function openCompanyRecordStore(path) {
+export function openCompanyRecordStore(path, { earnings = false } = {}) {
   const db = new DatabaseSync(path);
   db.exec(`
     PRAGMA busy_timeout = 5000;
@@ -282,6 +283,7 @@ export function openCompanyRecordStore(path) {
   }
 
   return {
+    ...(earnings ? { earnings: openCompanyEarnings(db, transaction) } : {}),
     activeProfileListing,
     recordProfileObservation(symbol, payload, observedAt, acquisition = "on-demand", listing = activeProfileListing(symbol)) {
       if (!symbolFormat.test(symbol) || !Number.isSafeInteger(observedAt) || observedAt < 0 ||
