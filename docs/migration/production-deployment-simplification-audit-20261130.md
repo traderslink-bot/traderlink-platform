@@ -158,3 +158,32 @@ These are planned checkpoints, not executable adapters or approval. The manifest
 Next integration prerequisite: obtain a sanitized source-only copy of the existing private coordinator release package and dependency/interface inventory, through a private channel. Do not publish live configuration, credentials, signatures/keys, recovery inventory data or member records. Map existing commands to each canonical checkpoint with trusted evidence, failure handling, durable state and one shared admission boundary. Until then no production runner, workflow activation, signing or provider configuration changes are authorized. Weekly diagnostics must use the same release/maintenance exclusion and defer if safe capacity or an existing verified snapshot is unavailable.
 
 Ten focused Node 22 tests passed against an exact local copy of the committed attempt-state dependency, including canonical sequence, no-copy code-only candidate, data-only migration, schema/path validation, target/plan binding, serialized manifest validation, cross-manifest refusal and blocked replay of an unresolved operation. This is local contract verification only; no full regression or production actions were performed.
+
+
+### Coordinator inventory and controller execution checkpoint — 2026-12-02
+
+The owner provided a host-side script inventory. Exact filename comparison against
+the complete inspected repository tree found no corresponding host-side coordinator
+filenames; the image-side migration, backup, qualification, custody, verification
+and runtime primitives are present. Their host wrappers remain outside GitHub.
+Do not request or publish the complete private package. The next bounded task is
+to integrate the existing host coordinator with the public generic controller in
+an isolated private development directory, without executing production operations.
+
+Added scripts/platform/release-controller.cjs and targeted fixture tests. The controller
+uses the existing manifest and attempt state, persists and reads back each start,
+rechecks admission, executes at most one stage through a trusted private session,
+and records completion only after independent evidence verification. An uncertain
+effect remains in-flight. Explicit read-only reconciliation does not automatically
+replay an operation or authorize recovery. The controller implements no production
+commands, own lock, persistence backend, signature verifier or privileged entry point.
+The integration contract is in docs/migration/production-release-private-coordinator-contract.md.
+
+Ten focused Node 22 tests passed against local copies of the previously committed
+manifest and state modules, whose Git blob hashes matched the repository. Tests
+used an in-memory fake session only and covered admission refusal, failed persistence,
+readback mismatch, operation interruption, unverified evidence, unknown and verified
+reconciliation, loss of lease and completed-attempt idempotence. No live operations,
+database scans, broad regression or production changes were performed. Real host
+adapter implementation and tests, operational evidence verification, secure dispatch
+and final acceptance remain required.
