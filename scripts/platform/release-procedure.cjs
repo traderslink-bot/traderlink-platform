@@ -18,6 +18,28 @@ const CODE_ONLY = Object.freeze([
   observation('verify_application_and_routes'),
   operation('reconcile_and_finalize'),
 ]);
+// 2026-12-03 04:18 UTC — V1 keeps its original compound operation boundaries and serialization.
+const CODE_ONLY_V2 = Object.freeze([
+  ...COMMON,
+  observation('verify_recovery_and_runtime_requirements'),
+  operation('quiesce_inventory_renewal'),
+  observation('capture_handoff_configuration'),
+  operation('prepare_fresh_predeploy_gate'),
+  operation('suspend_predecessor_activation'),
+  operation('stage_gate_and_pause_deployment_trigger'),
+  operation('redeploy_exact_retained_image'),
+  observation('verify_fresh_predeploy_challenge'),
+  operation('relay_held_keeper_grant'),
+  observation('verify_exclusive_volume_custody'),
+  operation('qualify_and_arm_keeper'),
+  observation('verify_keeper_ready'),
+  operation('renew_and_rebind_recovery_inventory'),
+  operation('install_inventory_renewal_schedule'),
+  observation('verify_application_and_routes'),
+  operation('restore_approved_deployment_configuration'),
+  operation('resume_inventory_renewal_schedule'),
+  observation('verify_release_final_state'),
+]);
 const SCHEMA_CHANGE = Object.freeze([
   ...COMMON,
   observation('capture_configuration'),
@@ -65,6 +87,8 @@ function createPlatformReleaseManifest(input) {
     matches(SHA40, input.sourceCommit) && matches(SHA64, input.planReferenceSha256) &&
     matches(SHA64, input.predecessorSchemaSha256) && matches(SHA64, input.targetSchemaSha256) &&
     count(input.appliedMigrationCount) && count(input.targetMigrationCount), 'release_manifest_invalid');
+  const version = input.version === undefined ? 1 : input.version;
+  requireCondition(version === 1 || (version === 2 && input.procedure === 'code_only'), 'release_manifest_version_unsupported');
   const migrationDelta = input.targetMigrationCount - input.appliedMigrationCount;
   requireCondition(migrationDelta >= 0, 'release_manifest_backward_schema');
   requireCondition(migrationDelta > 0 || input.predecessorSchemaSha256 === input.targetSchemaSha256,
@@ -73,12 +97,12 @@ function createPlatformReleaseManifest(input) {
     'release_manifest_procedure_mismatch');
   const target = Object.freeze({ projectId: input.target.projectId,
     environmentId: input.target.environmentId, serviceId: input.target.serviceId });
-  const canonical = { version: 1, procedure: input.procedure, target,
+  const canonical = { version, procedure: input.procedure, target,
     predecessorCommit: input.predecessorCommit, sourceCommit: input.sourceCommit,
     planReferenceSha256: input.planReferenceSha256, predecessorSchemaSha256: input.predecessorSchemaSha256,
     targetSchemaSha256: input.targetSchemaSha256, appliedMigrationCount: input.appliedMigrationCount,
     targetMigrationCount: input.targetMigrationCount,
-    steps: input.procedure === 'schema_change' ? SCHEMA_CHANGE : CODE_ONLY };
+    steps: version === 2 ? CODE_ONLY_V2 : input.procedure === 'schema_change' ? SCHEMA_CHANGE : CODE_ONLY };
   return Object.freeze({ ...canonical, manifestSha256: digest(canonical) });
 }
 

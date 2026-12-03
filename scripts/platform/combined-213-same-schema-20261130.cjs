@@ -3,7 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const a = require('node:assert/strict');
 const crypto = require('node:crypto');
-const control = require('./combined-213-control-20261130.cjs');
+const control = __dirname === '/app/.traderlink-code-only-legacy' ? require('/app/combined-213-control-20261130.cjs') :
+  require('./combined-213-control-20261130.cjs');
 
 const sha = raw => crypto.createHash('sha256').update(raw).digest('hex');
 const hex = /^[a-f0-9]{64}$/u;
@@ -234,7 +235,14 @@ function createImageOperations({ verifier, assertImageTarget, clock = Date.now }
         return { outcome: 'unknown', reason: 'renewal_state_changed' };
       return { outcome: 'completed', head, complete: current, worker, backup: signedBackup, activation, qualification };
     } catch {
-      return { outcome: 'unknown', reason: 'unsettled_or_conflicting_generation' };
+      const prefix = 'renewal-' + generationId;
+      const retained = {};
+      for (const name of [prefix + '-intent.json', prefix + '-qualification.json', prefix + '-inline-settlement.json',
+        prefix + '-complete.json', 'renewal-current.json', active]) {
+        try { retained[name] = record(name).sha256; }
+        catch (error) { if (error.code !== 'ENOENT') return { outcome: 'unknown', reason: 'unreadable_generation_record', retained }; }
+      }
+      return { outcome: 'unknown', reason: 'unsettled_or_conflicting_generation', retained };
     }
   }
 

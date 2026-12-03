@@ -1,5 +1,34 @@
 # Hosted acceptance prerequisites
 
+## V2 integration and acceptance status
+
+The canonical 20-step V2 code-only manifest, private dispatcher, durable signer recovery, exact-instance transport and signed image-side dispatch are implemented and passed local focused validation. The shared controller and state engine remain the same. V1 hashes and attempt history remain valid. The private SSH host code, credential paths and lease data are excluded from the repository.
+
+Before requesting the first hosted operation, obtain authorization for one separately credentialed, short-lived non-production project and the scoped setup described below. Qualify the actual build, SSH host key and exact-instance transport against that target. Publish no workflow or automatic production trigger.
+
+For an incumbent image predating the packaged entrypoint, first review and stage exactly the four V2 dispatch/same-schema modules under the private legacy support directory on that exact isolated incumbent. Retain their digests, check the old image's actual role/control/verifier pins, and use a private per-deployment invocation profile explicitly limited to `suspend` and `suspension`. The old control module still owns the volume-local protocol lock and archive mutation. The legacy support entry refuses keeper arming and renewal. If the legacy directory, profile, immutable pins or authority are missing, do not suspend. A new image uses its own packaged module pins instead.
+
+Use detached credentials and an exact SSH host key. Stage the root-owned invocation profile for each returned deployment and instance, and the trusted owner-approved policy containing the exact manifest, attempt, permitted methods, epoch and finite deadline. The VPS verifies its held lease before signing each operation. The image recomputes the canonical operation hash, verifies the signature and exact payload/target/runtime binding, and rereads its local policy before guarded writes. Update the trusted policy epoch to revoke an outstanding grant. A lease or policy change after an operation has already applied is handled as reconciliation. Never feed a workflow-provided script, shell fragment, unreviewed path or signing key into an image request.
+
+Use the gate preparation operation identity as the handoff identity and distinct canonical operation hashes for suspension, relay, arm and renewal. A predecessor archive uses a deterministic UUID projection, while its evidence binds the full suspension operation hash. Run challenge observation and relay as one bounded coordinator run because the provider challenge has a 45-second validity period even though the signer itself is restartable. Validate scheduled-runner configuration and its effective reload status, not just the intended drop-in bytes.
+
+### Exercise order
+
+1. Confirm the production-deny fence and separate credentials, pinned non-production target, isolated volume, test route, no live provider workers and no shared staging dependencies. Build and qualify two retained images at the same schema and ledger using a small generated SQLite fixture and synthetic keys. Establish honest baseline backup and restore evidence.
+2. Install the protected invocation policy/profile, secure durable signer wrapping-key custody, scheduler permission and any explicitly approved legacy suspension shim. Verify exact source, image, role, instance, clock window, volume and one-writer posture before creating an attempt.
+3. Run a V2 release across all 20 checkpoints. Assert that the expected candidate reaches ready on the original fixture inode/schema/ledger, the signed inventory retains its lineage and static deadline, the approved configuration is restored and the renewed timer is active. Repeat with a different compatible candidate without editing orchestration.
+4. Repeat within the temporary target with bounded faults before provider request, after created deployment with a missing reply, after gate preparation and coordinator restart, and during keeper qualification/renewal publication. Capture exact deployment/provider/configuration or volume-record evidence. Resume only when read-only verification can settle the original effect. An expired challenge, unknown provider effect, partial admission or partial renewal must stay blocked.
+5. Stop test timers, settle exact worker/deployment state, retain sanitized final and interruption receipts, then clean up only the expressly scoped test project, credentials, copies and support files. Never remove another lane's state or unresolved evidence.
+
+### Partial-operation disposition
+
+- **Keeper:** Read the full operation's intent, qualification and admission digests, active envelope, first write marker, exact target/instance and volume lock. With intent but incomplete publication, retain the original marker and hold. If activation is present and all hashes/identity and keeper state match, record completion. Never repeat the arm transaction to repair a missing receipt. A prior state update without a published activation needs separately reviewed settlement or forward recovery.
+- **Renewal:** Read the exact generation's intent, changed backup/activation/qualification bytes, inline settlement and current head. The native reader reports partial record digests and confirms completion only when the head, active records and ledger agree and the volume lock is clear. The private verifier independently checks signed inventory, qualification, lineage and cap. A backup published without settled qualification, activation and head remains unknown. Do not restore a database, overwrite the signed backup or republish the head automatically.
+- **Signer:** Preserve the encrypted authorized gate bytes and key across a coordinator restart with the wrapping key held separately. Deny use after the fixed deadline. Record a terminal disposition under authoritative lease and verified closeout evidence before treating custody as retired. Never regenerate staged gate bytes under a new key.
+- **Configuration/scheduler:** Compare workflow IDs, scoped provider state, deployed identities, file digest and effective scheduler configuration. A write without a confirmed reload, or a lost workflow reply with no exact provider correlation, stays unresolved. Reconcile the original effect before any separate authorization to repair it.
+
+## Earlier image acceptance notes
+
 This is a proposed, unprovisioned exercise. Shared Railway staging is unsuitable as it stands. The retained operational record identifies a schema-205 staging volume, while the intended runtime uses schema 213. No fresh hosted query was made. Even a schema-compatible shared service should not be borrowed unless its exact service, volume, isolation and recovery ownership have been confirmed. Prefer one short-lived, separately credentialed project with an isolated environment, service and volume.
 
 ## Local schema-213 implementation

@@ -1,6 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { createHash } = require('node:crypto');
 const { createReleaseAttempt, appendReleaseEvent } = require('./release-attempt-state.cjs');
 const { createPlatformReleaseManifest, validatePlatformReleaseManifest, createPlatformReleaseAttempt,
   inspectPlatformReleaseAttempt } = require('./release-procedure.cjs');
@@ -22,6 +23,38 @@ test('code-only sequence retains qualification and readiness without database-co
     'verify_release_preflight', 'qualify_artifact_and_recovery_path',
     'verify_recovery_and_runtime_requirements', 'deploy_and_activate_qualified_artifact',
     'verify_application_and_routes', 'reconcile_and_finalize']);
+});
+test('V1 hash, sequence and first operation match the previous published implementation', () => {
+  const manifest = createPlatformReleaseManifest(input());
+  assert.deepEqual(manifest, createPlatformReleaseManifest({ ...input(), version: 1 }));
+  assert.equal(manifest.manifestSha256, 'b681eaa1e128fa0c135a1a21e73b706d59b4ef3803984f4858c2157db485c7fe');
+  const attempt = createPlatformReleaseAttempt(manifest, 'attempt_a');
+  assert.equal(attempt.sequenceSha256, '90af12c65e15785920d832759aa3bc36945180ddb3234cdb37ef5252dd6006c6');
+  const operationId = createHash('sha256').update(JSON.stringify([manifest.manifestSha256, attempt.attemptId, manifest.steps[0].id, 0])).digest('hex');
+  assert.equal(operationId, '9eeba84eb98dccdc0f3e3886e93ec560ece044450f2d755b182f38b7603b6f6f');
+});
+test('V2 defines all twenty canonical boundaries and refuses mixed versions and procedures', () => {
+  const manifest = createPlatformReleaseManifest({ ...input(), version: 2 });
+  const expected = [
+    ['verify_release_preflight', 'observation'], ['qualify_artifact_and_recovery_path', 'observation'],
+    ['verify_recovery_and_runtime_requirements', 'observation'], ['quiesce_inventory_renewal', 'operation'],
+    ['capture_handoff_configuration', 'observation'], ['prepare_fresh_predeploy_gate', 'operation'],
+    ['suspend_predecessor_activation', 'operation'], ['stage_gate_and_pause_deployment_trigger', 'operation'],
+    ['redeploy_exact_retained_image', 'operation'], ['verify_fresh_predeploy_challenge', 'observation'],
+    ['relay_held_keeper_grant', 'operation'], ['verify_exclusive_volume_custody', 'observation'],
+    ['qualify_and_arm_keeper', 'operation'], ['verify_keeper_ready', 'observation'],
+    ['renew_and_rebind_recovery_inventory', 'operation'], ['install_inventory_renewal_schedule', 'operation'],
+    ['verify_application_and_routes', 'observation'], ['restore_approved_deployment_configuration', 'operation'],
+    ['resume_inventory_renewal_schedule', 'operation'], ['verify_release_final_state', 'observation'],
+  ];
+  assert.deepEqual(manifest.steps.map(({ id, kind }) => [id, kind]), expected);
+  assert.deepEqual(validatePlatformReleaseManifest(JSON.parse(JSON.stringify(manifest))), manifest);
+  assert.throws(() => validatePlatformReleaseManifest({ ...manifest, steps: manifest.steps.toReversed() }));
+  assert.throws(() => createPlatformReleaseManifest({ ...input(), version: '2' }));
+  assert.throws(() => createPlatformReleaseManifest({ ...migrationInput(), version: 2 }));
+  assert.throws(() => createPlatformReleaseManifest({ ...input(), version: 3 }));
+  const v1 = createPlatformReleaseManifest(input());
+  assert.throws(() => inspectPlatformReleaseAttempt(manifest, createPlatformReleaseAttempt(v1, 'attempt_a')));
 });
 test('schema-changing sequence retains backup, offline verification, installation, recovery and activation ordering', () => {
   const manifest = createPlatformReleaseManifest(migrationInput());
