@@ -1,128 +1,34 @@
-# Implement the routine startup and recovery compatibility boundary
+# Routine deployment — prepare bounded hosted acceptance (read-only)
 
-The routine eligibility implementation at commit 9e7385d6bb9784bd559847fd4cc07761153538f8 has been reviewed.
+## Decision and baseline
 
-ChatGPT independently inspected the eligibility module, existing keeper startup and volume protocol lock. We agree that extending the existing protocol lock across the entire application lifetime is inappropriate because it would obstruct recovery renewal.
+The local startup, writer custody, renewal and app-only rollback checkpoint is provisionally accepted, based on the implementation report at commit a7b1eebbe92b24fba998413c27dd9b215426be82 and implementation commit 2405cbd9fa56f80004fd62feaee2b866fe02d18f. The previous assignment and report remain available in Git history. ChatGPT verified the report and 13-file change inventory, but did not independently reproduce the tests or audit every changed line. Local tests used a test app, isolated SQLite and synthetic keys; hosted behavior remains unproven.
 
-Proceed with the following narrowly scoped implementation.
+The objective is owner-operated routine code-only deployment first, followed by owner-operated database-changing deployment and recovery. Reuse the existing controller, authoritative deployment lease, durable state, receipts, eligibility checks and new routine admission/custody mechanism. Retain V1, V2 and all migration and recovery protections for subsequent phases. Do not add another deployment subsystem or repeat the full 20-step V2 acceptance exercise for the routine path.
 
-## Runtime writer custody
+## Current task — preparation only
 
-Establish exclusive writer custody for the application's entire writable lifetime.
+Prepare the smallest credible isolated Railway acceptance exercise. Identify exact required resources, proposed test image identities and source references, stable configuration, credentials/scopes, fixture/bootstrap procedure, test sequence, expected evidence, approximate resource cost and cleanup procedure. Use existing repository and private coordinator source and documentation; distinguish known facts from assumptions requiring hosted verification. Do not contact or modify Railway, build images, provision resources, deploy, access production, run tests or activate workflows in this checkpoint.
 
-First inspect whether existing application ownership mechanisms or process-lifetime filesystem locking can provide this protection.
+Confirm how the existing routine six-step controller path will be exercised without manually bypassing its eligibility, authorization, lease, state or receipt checks. If any essential integration is missing, identify the exact file and smallest necessary change; do not implement it in this task.
 
-Use the smallest reliable mechanism.
+## Proposed hosted acceptance requirements (not yet authorized)
 
-Keep the existing coordinator lease and short-lived volume protocol lock unchanged in their respective responsibilities.
+1. A dedicated temporary non-production target and volume, separately scoped test-only credentials, synthetic SQLite fixture and synthetic signing material; positive target allowlist and production-deny fence; no production data or live external workers. Avoid borrowing shared staging unless explicitly approved and proven isolated. Specify minimal sizing and resource/time limits.
+2. A qualified starting incumbent and distinct compatible candidate, both supporting the routine startup contract. Pin exact source, image digest, CI/qualification evidence, compatible schema and full ledger, deletion enforcement closure, write compatibility and stable approved configuration. Identify any one-time controlled baseline transition required for eventual production adoption, without executing it.
+3. Exercise an actual ordinary Railway forward switch via the existing controller. Prove old writable work (including descendants) stops before candidate writable custody begins; verify OS directory locking works on the actual volume, correct database identity and WAL, no pending migrations, real TradersLink readiness rather than HTTP 200 maintenance, and no V2 gate/challenge/keeper handoff or database copying.
+4. Independently verify recovery inventory renewal while the real app is active, preserving signed lineage, static authorization deadline and account-deletion enforcement. Demonstrate that an interrupted or invalid renewal cannot be mistaken for settled protection. Do not fabricate evidence or reinterpret image-specific authority.
+5. Commit representative synthetic data and perform a synthetic account deletion through the candidate. Roll back to the exact approved compatible incumbent against the current database and WAL, retaining both changes and deletion protections. Prove the rollback uses the approved stable configuration rather than obsolete historical gate settings. No database restore, copyback, reverse migration or data loss.
+6. Exercise a failed candidate before admission is recorded. Reconcile the exact provider outcome before any rollback; unknown outcomes block duplicate dispatch and unsafe mutation. Specify the minimum additional fault cases needed to prove safe custody and readiness, without unnecessary repeated hosted builds or deployments.
+7. Capture checkpoint receipts, artifact and volume identities, actual readiness, custody, recovery and deletion evidence, configuration and rollback verification, deployment duration, downtime, manual intervention and resource consumption. Demonstrate reusable orchestration without release-specific code edits. Define explicit pass/fail/unverified criteria.
+8. Plan safe cleanup of only expressly authorized temporary resources and credentials after reconciliation; retain unresolved evidence and stop test workers/timers. Do not delete existing resources.
 
-Runtime writer custody must:
+## Completion report
 
-- Be acquired before application or worker code can perform database writes.
-- Prevent another application process from obtaining writable custody.
-- Prevent incompatible migration, restore, copyback or database replacement operations while the application is active.
-- Permit authorized recovery evidence renewal that does not require destructive database custody.
-- Remain effective until writable application work has stopped, including child-process and worker activity.
-- Handle process termination safely without blindly assuming a previous writer is gone.
+Return a concise, actionable hosted acceptance plan with an explicit authorization boundary: exact proposed resource scope and estimated cost, artifacts and compatibility prerequisites, controller integration status, acceptance steps and evidence, blockers and cleanup. Identify whether any implementation is still necessary before hosted testing, and whether the architecture remains a genuinely shorter routine path. Preserve the complete existing operational inventory and Phase 2 objectives; this checkpoint is not migration integration or owner-interface development.
 
-Do not create another deployment controller or independently authoritative deployment coordination lock.
+Keep private VPS source, credentials, signing material and sensitive operational evidence off GitHub. Replace the report section of this same Markdown task file with your report (or append a clearly marked report to this current assignment), commit documentation only to the isolated branch audit/v2-code-only-integration-20261202, and return the exact commit and file reference. No main merge.
 
-## Separate database recovery protection from application admission
+## Restrictions
 
-Make the smallest necessary change to startup and renewal logic so that an approved compatible application image can reuse existing valid database recovery protection.
-
-Preserve the signed recovery inventory, database identity, schema, migration ledger, account-deletion enforcement, recovery lineage and original authorization deadlines.
-
-Keep exact image admission and release authorization independently enforceable.
-
-Do not reinterpret existing image-specific signatures as transferable authorization.
-
-If a new compatibility contract is required, make it explicit, narrowly scoped and independently verifiable.
-
-Recovery renewal should validate the currently admitted compatible runtime without requiring the complete V2 deployment handoff or unnecessary recovery rebinding.
-
-Startup and renewal must observe consistent, valid recovery evidence. Invalid, expired, conflicting or partially published evidence must fail closed according to the existing safety policy.
-
-## Routine startup
-
-Integrate the approved routine admission branch into the existing startup wrapper.
-
-Reuse the completed eligibility module and existing native verification logic.
-
-Refuse pending migrations before enabling writable application activity.
-
-Ensure routine application readiness cannot be satisfied by an HTTP 200 maintenance response.
-
-Preserve existing V1, V2, migration and exceptional recovery behavior.
-
-## Application-only rollback
-
-Use the same routine admission and custody boundary for an exact approved compatible predecessor artifact.
-
-Rollback must open the current database and WAL, preserving all committed changes and account deletions.
-
-Never restore an older database as part of routine application rollback.
-
-## Focused local validation
-
-Use actual startup and custody logic, isolated processes, isolated SQLite databases and synthetic signing material.
-
-Demonstrate:
-
-1. A compatible application starts successfully.
-2. A second application cannot obtain writable custody.
-3. Destructive database operations are excluded while writable application custody is held.
-4. Authorized recovery renewal succeeds while the application remains active.
-5. Startup and renewal reject invalid or inconsistent signed evidence.
-6. Pending migrations and changed deletion enforcement are rejected.
-7. Application termination safely relinquishes writer custody only after writable work has stopped.
-8. A compatible rollback preserves a newly committed record and an account deletion.
-9. An incompatible rollback is rejected.
-10. Existing controlled deployment behavior remains unaffected.
-
-Use targeted checks during implementation and run the related focused suite at the completed checkpoint.
-
-Timestamp new code comments with the actual date and time.
-
-## Scope and restrictions
-
-Reuse the existing release controller, lease, receipts, eligibility module and operational safeguards.
-
-Do not add a new deployment subsystem, broadly redesign recovery management or implement the complete hosted workflow.
-
-If the required changes cannot remain narrowly scoped, identify the concrete blocker before expanding the architecture.
-
-No hosted builds, Railway changes, deployments, production access, live signing, workflow activation or main-branch merges are authorized.
-
-Keep the routine deployment path disabled for production.
-
-Return the implemented files, focused test results, remaining hosted acceptance requirements and any architectural concerns.
-
-## Execution and handoff
-
-Continue from the existing implementation on the isolated development branch `audit/v2-code-only-integration-20261202` in `traderslink-bot/traderlink-platform`. Complete the bounded implementation and focused local validation before reporting unless a concrete technical blocker prevents further progress. Continue unaffected work where safe. Do not run full regression, CI-equivalent suites, browser/E2E tests, production builds or large proof tests at this checkpoint. Preserve the complete previously documented operational inventory and the Phase 2 owner-operated migration and recovery objective; this checkpoint is limited to routine startup and recovery compatibility.
-
-Commit only shareable implementation and tests to the isolated development branch; do not merge into main. Keep private VPS source, signing material, credentials and sensitive operational evidence off GitHub. Return the exact repository, branch, commit SHA, changed files, focused test commands and results, limitations and remaining blockers to ChatGPT. No hosted build, hosted deployment or production change is authorized.
-
-## Codex implementation report
-
-I completed the isolated SQLite startup, renewal and rollback checkpoint in [`traderslink-bot/traderlink-platform`](https://github.com/traderslink-bot/traderlink-platform) on `audit/v2-code-only-integration-20261202`. The [implementation commit `2405cbd9fa56f80004fd62feaee2b866fe02d18f`](https://github.com/traderslink-bot/traderlink-platform/commit/2405cbd9fa56f80004fd62feaee2b866fe02d18f) lists all 13 changed files.
-
-**Rollback passed locally.** The existing startup wrapper admitted an isolated test app against a schema-213 SQLite fixture. The app committed a new record and deleted an account. The exact approved predecessor then started against the same database and WAL, reported ready, and preserved both changes.
-
-An OS-held writer lock on the database directory blocked a second application process and excluded raw database transfer. A writable descendant retained custody after its parent exited. Recovery renewal used the existing short-lived protocol lock and separate signed authorization while the application stayed active. Renewal preserved the recovery lineage and original authorization deadline. An interrupted renewal held startup and account erasure pending reconciliation. The test restored settled synthetic evidence before continuing. Pending migrations, changed deletion enforcement and incompatible rollback artifacts were refused. Existing controller, operation-authority and controlled same-schema tests passed.
-
-**Focused validation.** The Node suite passed 46 tests. The Vitest suite passed 38 tests. After tightening the interrupted-renewal guard, all eight routine tests passed again, along with ESLint on the two changed TypeScript files.
-
-```bash
-node --test --test-concurrency=1 scripts/platform/{routine-release-eligibility,combined-213-same-schema,combined-213-operation-authority,release-procedure,release-controller,release-attempt-state}.test.cjs
-vitest run --maxWorkers=1 --no-file-parallelism \
-  src/modules/partner-alerts/server/partner-alert-stripe-erasure-worker-input-v5.test.ts \
-  src/modules/platform/server/privacy/platform-erasure-213-scope.test.ts \
-  src/modules/journal/server/demo/journal-demo-setup-worker.test.ts
-node --test scripts/platform/routine-release-eligibility.test.cjs
-eslint src/modules/journal/server/demo/journal-demo-setup-worker.ts \
-  src/modules/partner-alerts/server/partner-alert-stripe-erasure-worker-input.ts
-```
-
-**Hosted acceptance remains open.** The local proof used the actual startup wrapper and custody checks with a test app and synthetic signing material. The hosted path needs authenticated image and volume evidence, proven exclusive custody across the Railway switch, real application readiness, and an exact-image rollback with approved configuration. Acceptance must cover a candidate that fails before recording admission. The routine path remains disabled for production. No Railway or production changes were made.
+Read-only preparation apart from the documentation report. No implementation, tests, hosted or production builds, Railway API calls or mutations, provisioning, deployments, production access, production locks, live signing or workflow activation. Hosted acceptance requires separate explicit owner authorization after review of this plan. Production routine deployment remains disabled. Future implementation must follow the established targeted testing cadence, with broader tests only at checkpoint/final acceptance boundaries, and timestamp all new code comments.
