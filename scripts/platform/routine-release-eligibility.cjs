@@ -35,7 +35,8 @@ function verifyRoutineEligibility({ manifest, review, evidence }) {
   assert.equal(evidence.replicaCount, 1, 'routine_requires_one_replica');
   assert.match(review.volumeId, uuid);
   assert.equal(evidence.volumeId, review.volumeId, 'routine_volume_mismatch');
-  assert.equal(evidence.writerCustody, 'exclusive', 'routine_writer_custody_unconfirmed');
+  assert(['exclusive', ...(plan.bootstrap || plan.recoveryOf ? ['vacant'] : [])].includes(evidence.writerCustody),
+    'routine_writer_custody_unconfirmed');
 
   const { mounted } = evidence;
   for (const key of ['device', 'inode', 'uid']) assert.match(review.databaseIdentity[key], /^\d+$/u);
@@ -61,7 +62,11 @@ function verifyRoutineEligibility({ manifest, review, evidence }) {
   assert.notEqual(review.candidate.image, review.rollback.image, 'routine_candidate_is_incumbent');
   verifyArtifact(review.candidate, evidence.candidate, plan.sourceCommit, compatibility);
   verifyArtifact(review.rollback, evidence.rollback, plan.predecessorCommit, compatibility);
-  assert.equal(evidence.incumbentImage, review.rollback.image, 'routine_rollback_not_incumbent');
+  if (plan.bootstrap) assert.equal(evidence.incumbentImage, null, 'routine_bootstrap_has_incumbent');
+  else if (plan.recoveryOf) {
+    assert.equal(evidence.failedAttemptReceiptSha256, plan.recoveryOf.receiptSha256, 'routine_failed_attempt_not_verified');
+    assert.equal(evidence.incumbentImage, review.candidate.image, 'routine_recovery_image_not_last_admitted');
+  } else assert.equal(evidence.incumbentImage, review.rollback.image, 'routine_rollback_not_incumbent');
 
   return Object.freeze({ manifestSha256: plan.manifestSha256, reviewSha256: plan.planReferenceSha256,
     candidateImage: review.candidate.image, rollbackImage: review.rollback.image,

@@ -17,6 +17,17 @@ function refused(): never {
  * This supplies no session, paid entitlement, worker or effect authority. */
 export function readPartnerAlertIsolatedStaging(environment: NodeJS.ProcessEnv = process.env)
   : Readonly<{ origin: string; fingerprint: string }> | null {
+  if (environment[PLATFORM_BACKGROUND_WORKER_MODE_ENV] === "disabled_isolated_routine") {
+    // 2026-12-03 06:21 UTC — The image-pinned routine target can consume only synthetic recovery review authority.
+    const origin = environment.TRADERLINK_PLATFORM_PUBLIC_ORIGIN;
+    if (resolvePlatformBackgroundWorkerMode(environment) !== "disabled_isolated_routine" || !origin ||
+      environment.PARTNER_STRIPE_NATIVE_LIVE_ENABLED === "true" ||
+      Object.keys(environment).some(key => key.startsWith("PARTNER_STRIPE_NATIVE_LIVE_") &&
+        key !== "PARTNER_STRIPE_NATIVE_LIVE_ENABLED" && Boolean(environment[key]))) return refused();
+    return Object.freeze({ origin, fingerprint: JSON.stringify([origin, environment.RAILWAY_PROJECT_ID,
+      environment.RAILWAY_ENVIRONMENT_ID, environment.RAILWAY_SERVICE_ID, environment.RAILWAY_DEPLOYMENT_ID,
+      environment.TRADERLINK_PLATFORM_DB_PATH]) });
+  }
   const selected = environment[PLATFORM_BACKGROUND_WORKER_MODE_ENV] === "disabled_isolated_staging";
   if (!selected) {
     if (environment[PARTNER_ALERT_STAGING_ORIGIN_ENV] !== undefined

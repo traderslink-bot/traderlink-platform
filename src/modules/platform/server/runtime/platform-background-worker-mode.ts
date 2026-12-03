@@ -6,7 +6,7 @@ export const PRIVATE_ACCEPTANCE_MARKER = "/data/private-acceptance.json";
 export const PRIVATE_ACCEPTANCE_ARTIFACT = "/app/private-acceptance-artifact.json";
 const buildIdPath = "/app/.next/BUILD_ID";
 const prefix = "TRADERLINK_PLATFORM_PRIVATE_ACCEPTANCE_";
-type Disposition = "enabled" | "disabled_private_acceptance" | "disabled_isolated_staging";
+type Disposition = "enabled" | "disabled_private_acceptance" | "disabled_isolated_staging" | "disabled_isolated_routine";
 
 function refused(): never {
   throw Object.assign(new Error("Private acceptance boundary refused."), {
@@ -103,6 +103,18 @@ export function resolvePlatformBackgroundWorkerMode(
   const mode = environment[PLATFORM_BACKGROUND_WORKER_MODE_ENV];
   if (mode === undefined || mode === "enabled") return "enabled";
   if (mode === "disabled_isolated_staging") return isolatedStagingMode(environment);
+  if (mode === "disabled_isolated_routine") {
+    // 2026-12-03 06:21 UTC — The isolated image role binds worker suppression to one test target.
+    const role = JSON.parse(readBoundedFile("/app/combined210-image-role.json", 0o400));
+    if (role.role !== "isolatedRoutine213" || environment.NODE_ENV !== "production" || process.cwd() !== "/app" ||
+      role.projectId !== environment.RAILWAY_PROJECT_ID || role.environmentId !== environment.RAILWAY_ENVIRONMENT_ID ||
+      role.serviceId !== environment.RAILWAY_SERVICE_ID || role.applicationSource !== environment.RAILWAY_GIT_COMMIT_SHA ||
+      role.databasePath !== "/data/traderlink-platform.sqlite" || environment.TRADERLINK_PLATFORM_DB_PATH !== role.databasePath ||
+      role.origin !== environment.TRADERLINK_PLATFORM_PUBLIC_ORIGIN ||
+      Object.keys(environment).some(key => key.startsWith("TRADERLINK_PLATFORM_MAINTENANCE_") ||
+        key.startsWith("TRADERLINK_PLATFORM_RESTORE_"))) return refused();
+    return mode;
+  }
   if (mode !== "disabled_private_acceptance") refused();
   if (environment.NODE_ENV !== "production" || environment.HOSTNAME !== "127.0.0.1"
     || environment.PORT !== "3010" || process.cwd() !== "/app"

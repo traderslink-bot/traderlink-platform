@@ -128,6 +128,10 @@ export function verifyPlatformHostedRuntimeReadiness(
     resolvePlatformBackgroundWorkerMode(environment) !== "disabled_isolated_staging") {
     throw new Error("TRADERLINK_HOSTED_RUNTIME_CONFIGURATION_INVALID");
   }
+  if (environment.TRADERLINK_PLATFORM_BACKGROUND_WORKERS_MODE === "disabled_isolated_routine" &&
+    (resolvePlatformBackgroundWorkerMode(environment) !== "disabled_isolated_routine" || !environment.TRADERLINK_ROUTINE_WRITER_FD)) {
+    throw new Error("TRADERLINK_HOSTED_RUNTIME_CONFIGURATION_INVALID");
+  }
   const dataRoot = isolatedStaging
     ? join(volumeRoot, "community-combined-review-20261117")
     : volumeRoot;

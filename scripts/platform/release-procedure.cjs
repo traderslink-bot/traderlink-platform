@@ -4,6 +4,7 @@ const { createReleaseAttempt, inspectReleaseAttempt } = require('./release-attem
 
 const SHA40 = /^[a-f0-9]{40}$/u;
 const SHA64 = /^[a-f0-9]{64}$/u;
+const ID = /^[a-z][a-z0-9_-]{0,63}$/u;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
 const observation = id => Object.freeze({ id, kind: 'observation' });
 const operation = id => Object.freeze({ id, kind: 'operation' });
@@ -88,7 +89,14 @@ function createPlatformReleaseManifest(input) {
     matches(SHA64, input.predecessorSchemaSha256) && matches(SHA64, input.targetSchemaSha256) &&
     count(input.appliedMigrationCount) && count(input.targetMigrationCount), 'release_manifest_invalid');
   const version = input.version === undefined ? 1 : input.version;
-  requireCondition(version === 1 || (version === 2 && input.procedure === 'code_only'), 'release_manifest_version_unsupported');
+  requireCondition(version === 1 || (version === 2 && input.procedure === 'code_only') ||
+    (version === 3 && input.routine === true && input.procedure === 'code_only'), 'release_manifest_version_unsupported');
+  requireCondition(version === 3 || (input.routine === undefined && input.recoveryOf === undefined && input.bootstrap === undefined),
+    'release_routine_contract_invalid');
+  const recovery = input.recoveryOf;
+  requireCondition(recovery === undefined || (recovery && matches(SHA64, recovery.manifestSha256) &&
+    matches(ID, recovery.attemptId) && matches(SHA64, recovery.receiptSha256)), 'release_recovery_link_invalid');
+  requireCondition(input.bootstrap === undefined || (input.bootstrap === true && !recovery), 'release_bootstrap_link_invalid');
   const migrationDelta = input.targetMigrationCount - input.appliedMigrationCount;
   requireCondition(migrationDelta >= 0, 'release_manifest_backward_schema');
   requireCondition(migrationDelta > 0 || input.predecessorSchemaSha256 === input.targetSchemaSha256,
@@ -102,6 +110,9 @@ function createPlatformReleaseManifest(input) {
     planReferenceSha256: input.planReferenceSha256, predecessorSchemaSha256: input.predecessorSchemaSha256,
     targetSchemaSha256: input.targetSchemaSha256, appliedMigrationCount: input.appliedMigrationCount,
     targetMigrationCount: input.targetMigrationCount,
+    ...(version === 3 ? { routine: true, ...(input.bootstrap ? { bootstrap: true } : {}),
+      ...(recovery ? { recoveryOf: Object.freeze({ manifestSha256: recovery.manifestSha256,
+      attemptId: recovery.attemptId, receiptSha256: recovery.receiptSha256 }) } : {}) } : {}),
     steps: version === 2 ? CODE_ONLY_V2 : input.procedure === 'schema_change' ? SCHEMA_CHANGE : CODE_ONLY };
   return Object.freeze({ ...canonical, manifestSha256: digest(canonical) });
 }
@@ -115,13 +126,13 @@ function validatePlatformReleaseManifest(manifest) {
 
 function createPlatformReleaseAttempt(manifest, attemptId) {
   const canonical = validatePlatformReleaseManifest(manifest);
-  return createReleaseAttempt({ attemptId, sourceCommit: canonical.sourceCommit,
+  return createReleaseAttempt({ version: canonical.version === 3 ? 2 : 1, attemptId, sourceCommit: canonical.sourceCommit,
     planSha256: canonical.manifestSha256, steps: canonical.steps });
 }
 
 function inspectPlatformReleaseAttempt(manifest, attempt) {
   const canonical = validatePlatformReleaseManifest(manifest);
-  requireCondition(attempt && attempt.sourceCommit === canonical.sourceCommit &&
+  requireCondition(attempt && attempt.version === (canonical.version === 3 ? 2 : 1) && attempt.sourceCommit === canonical.sourceCommit &&
     attempt.planSha256 === canonical.manifestSha256 && sameSteps(attempt.steps, canonical.steps),
     'release_attempt_manifest_mismatch');
   return inspectReleaseAttempt(attempt);

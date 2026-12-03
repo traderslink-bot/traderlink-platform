@@ -34,6 +34,13 @@ const rawEntries={
  'combined213-image-predeploy.cjs':'scripts/platform/combined-213-image-predeploy-20261130.cjs',
  'combined213-resource-collector.py':'scripts/platform/combined-213-resource-collector-20261130.py',
 };
+// 2026-12-03 06:20 UTC — Routine launcher dependencies are installed only in the explicit isolated role.
+const routineProfile=process.env.TRADERLINK_213_ROUTINE_ISOLATED_PROFILE;
+if(routineProfile){
+ a(!process.env.TRADERLINK_213_ISOLATED_IMAGE_TARGET,'isolated_image_roles_conflict');
+ for(const name of ['combined-213-routine-runtime.cjs','combined-213-writer-custody.cjs',
+   'routine-release-eligibility.cjs','release-procedure.cjs','release-attempt-state.cjs']) rawEntries[name]='scripts/platform/'+name;
+}
 const entries={
  'community-selected-delivery.cjs':'scripts/platform/community-selected-delivery-command.cjs',
  'combined213-readonly-verifier.cjs':'scripts/platform/combined-213-readonly-verifier-20261130.cjs',
@@ -91,6 +98,22 @@ if(process.env.TRADERLINK_213_ISOLATED_IMAGE_TARGET){
   a.notEqual(target[name],role[name],'isolated_image_targets_production');
  }
  Object.assign(role,target);
+}
+if(routineProfile){
+ const profile=JSON.parse(routineProfile);
+ const fields=['environmentId','projectId','runId','serviceId','volumeId'];
+ a.deepEqual(Object.keys(profile).sort(),[...fields,'operationPublicKey','origin'].sort());
+ for(const name of fields){
+  a.match(profile[name],/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u);
+  a.notEqual(profile[name],role[name],'isolated_image_targets_production');
+ }
+ const publicKey=crypto.createPublicKey(profile.operationPublicKey);
+ a.equal(publicKey.asymmetricKeyType,'ed25519');
+ a.equal(profile.operationPublicKey,publicKey.export({format:'pem',type:'spki'}));
+ const origin=new URL(profile.origin);
+ a(origin.protocol==='https:'&&origin.origin===profile.origin&&!origin.port&&
+   origin.hostname.includes('.')&&!/(^|\.)traderslink\.pro$/u.test(origin.hostname),'isolated_origin_required');
+ Object.assign(role,profile,{role:'isolatedRoutine213',purpose:'Isolated routine admission acceptance only.'});
 }
 const rawRole=JSON.stringify(role,null,2)+'\n';a(Buffer.byteLength(rawRole)<32768);
 fs.writeFileSync(path.join(out,'combined210-image-role.json'),rawRole,{mode:0o400,flag:'wx'});

@@ -10,6 +10,12 @@ const { installedImageOperations, readLocal, sha } = require('./combined-213-sam
 async function main() {
   a.equal(process.cwd(), '/app');
   a.equal(process.getuid(), 0);
+  const selectedRole = JSON.parse(fs.readFileSync('/app/combined210-image-role.json', 'utf8'));
+  if (selectedRole.role === 'isolatedRoutine213') {
+    const result = await require('./combined-213-routine-runtime.cjs').runInstalledRoutineRequest();
+    process.stdout.write(JSON.stringify(result) + '\n');
+    return;
+  }
   const root = process.env.TRADERLINK_210_PROTOCOL_ROOT;
   a(typeof root === 'string' && path.isAbsolute(root) && fs.realpathSync(root) === root && root.startsWith('/data/'));
   const deployment = process.env.RAILWAY_DEPLOYMENT_ID;

@@ -95,3 +95,22 @@ it("preserves the existing fully qualified private acceptance mode", () => {
     TRADERLINK_PLATFORM_PRIVATE_ACCEPTANCE_BUILD_ID: pins.buildId,
   })).toBe("disabled_private_acceptance");
 });
+
+it("isolates a routine image only on its pinned target with maintenance and restore disabled", () => {
+  const role = { role: "isolatedRoutine213", projectId: "project-fixture", environmentId: "environment-fixture",
+    serviceId: "service-fixture", applicationSource: "c".repeat(40), databasePath: "/data/traderlink-platform.sqlite",
+    origin: "https://routine.example.invalid" };
+  const file = "/app/combined210-image-role.json";
+  files.bytes.set(file, JSON.stringify(role));
+  files.modes.set(file, 0o400);
+  const isolated = { NODE_ENV: "production", TRADERLINK_PLATFORM_BACKGROUND_WORKERS_MODE: "disabled_isolated_routine",
+    RAILWAY_PROJECT_ID: role.projectId, RAILWAY_ENVIRONMENT_ID: role.environmentId, RAILWAY_SERVICE_ID: role.serviceId,
+    RAILWAY_GIT_COMMIT_SHA: role.applicationSource, TRADERLINK_PLATFORM_DB_PATH: role.databasePath,
+    TRADERLINK_PLATFORM_PUBLIC_ORIGIN: role.origin };
+  expect(resolvePlatformBackgroundWorkerMode(isolated)).toBe("disabled_isolated_routine");
+  expect(() => resolvePlatformBackgroundWorkerMode({ ...isolated, RAILWAY_PROJECT_ID: "another-target" })).toThrow();
+  expect(() => resolvePlatformBackgroundWorkerMode({ ...isolated, TRADERLINK_PLATFORM_RESTORE_PATH: "/other" })).toThrow();
+  expect(() => resolvePlatformBackgroundWorkerMode({ ...isolated, TRADERLINK_PLATFORM_MAINTENANCE_CONFIRM: "apply" })).toThrow();
+  files.bytes.set(file, JSON.stringify({ ...role, role: "final213" }));
+  expect(() => resolvePlatformBackgroundWorkerMode(isolated)).toThrow();
+});

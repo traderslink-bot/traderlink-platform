@@ -29,7 +29,9 @@ function descriptor(input) {
     seen.add(step.id);
     return Object.freeze({ id: step.id, kind: step.kind });
   });
-  const plan = { version: 1, attemptId: input.attemptId, sourceCommit: input.sourceCommit,
+  const version = input.version ?? 1;
+  requireCondition(version === 1 || version === 2, 'release_record_invalid');
+  const plan = { version, attemptId: input.attemptId, sourceCommit: input.sourceCommit,
     planSha256: input.planSha256, steps: Object.freeze(steps) };
   const sequenceSha256 = createHash('sha256').update(JSON.stringify(plan)).digest('hex');
   return Object.freeze({ ...plan, sequenceSha256 });
@@ -40,7 +42,7 @@ function createReleaseAttempt(input) {
   return Object.freeze({ ...descriptor(input), events: Object.freeze([]) });
 }
 function replay(record) {
-  requireCondition(record && record.version === 1 && Array.isArray(record.events) &&
+  requireCondition(record && [1, 2].includes(record.version) && Array.isArray(record.events) &&
     record.events.length <= MAX_EVENTS, 'release_record_invalid');
   const plan = descriptor(record);
   requireCondition(record.sequenceSha256 === plan.sequenceSha256, 'release_sequence_mismatch');
@@ -79,6 +81,12 @@ function replay(record) {
         requireCondition(['in_flight', 'reconciliation_required'].includes(phase) && hasReceipt,
           'release_reconciliation_not_allowed');
         phase = 'ready';
+        break;
+      // 2026-12-03 06:16 UTC — A routine launch may fail after dispatch without admitting writes.
+      case 'reconciled_failed_before_admission':
+        requireCondition(plan.version === 2 && step.id === 'deploy_and_activate_qualified_artifact' &&
+          ['in_flight', 'reconciliation_required'].includes(phase) && hasReceipt, 'release_terminal_failure_not_allowed');
+        phase = 'failed_before_admission';
         break;
       default:
         throw new Error('release_event_type_invalid');

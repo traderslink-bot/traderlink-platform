@@ -25,6 +25,7 @@ RUN node scripts/platform/build-journal-demo-worker.cjs /app/demo-worker/journal
 RUN node scripts/platform/build-news-maintenance-command-20261028.cjs
 ARG RAILWAY_GIT_COMMIT_SHA
 ARG TRADERLINK_213_ISOLATED_IMAGE_TARGET
+ARG TRADERLINK_213_ROUTINE_ISOLATED_PROFILE
 RUN node scripts/platform/build-combined-213-release-20261130.cjs
 
 FROM base AS runtime
@@ -52,6 +53,7 @@ RUN mv /app/server.js /app/application-server.js
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/platform/analyzer-image-entrypoint.cjs ./server.js
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/platform/analyzer-exact-ledger.json /app/scripts/platform/analyzer-image-role.json ./
 COPY --from=builder --chown=nextjs:nodejs /app/combined213-package/ ./
+RUN node -e 'const fs=require("node:fs"), p="/app/combined210-image-role.json"; if(JSON.parse(fs.readFileSync(p)).role==="isolatedRoutine213") fs.chownSync(p,0,0);'
 
 COPY --from=builder /app/src/scripts/render-public-gainers-request.py /app/src/scripts/render-daily-gainers-preview.py /app/src/scripts/daily-gainers-preview.html /app/src/scripts/daily-gainers-public-nav.html /app/src/scripts/
 

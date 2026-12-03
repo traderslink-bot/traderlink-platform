@@ -16,7 +16,7 @@ const { maintenanceHandler } = require('./combined-213-keeper-20261130.cjs');
 const { createPlatformReleaseManifest } = require('./release-procedure.cjs');
 const { verifyRoutineEligibility } = require('./routine-release-eligibility.cjs');
 const { signRequest } = require('./combined-213-operation-authority.cjs');
-const { renewRoutineRecovery } = require('./combined-213-routine-runtime.cjs');
+const { renewRoutineRecovery, readRoutineRecoverySettlement, installedIdentity } = require('./combined-213-routine-runtime.cjs');
 const { acquireWriterCustody } = require('./combined-213-writer-custody.cjs');
 
 const digest = raw => createHash('sha256').update(raw).digest('hex');
@@ -27,6 +27,23 @@ const utc = offset => new Date(Date.now() + offset).toISOString();
 const privateKey = key => key.export({ type: 'pkcs8', format: 'pem' });
 const publicKey = key => key.export({ type: 'spki', format: 'pem' });
 const fingerprint = key => digest(key.export({ type: 'spki', format: 'der' }));
+
+test('the isolated installed identity rejects a different target, source, mode or observed volume', () => {
+  const role = { role: 'isolatedRoutine213', databasePath: '/data/traderlink-platform.sqlite', origin: 'https://routine.example.invalid',
+    projectId: randomUUID(), environmentId: randomUUID(), serviceId: randomUUID(), volumeId: randomUUID(), runId: randomUUID(),
+    applicationSource: candidate };
+  const profile = { value: role, sha256: digest('isolated role') };
+  const env = { NODE_ENV: 'production', RAILWAY_PROJECT_ID: role.projectId, RAILWAY_ENVIRONMENT_ID: role.environmentId,
+    RAILWAY_SERVICE_ID: role.serviceId, RAILWAY_VOLUME_ID: role.volumeId, RAILWAY_GIT_COMMIT_SHA: candidate,
+    RAILWAY_DEPLOYMENT_ID: randomUUID(), RAILWAY_INSTANCE_ID: randomUUID(), RAILWAY_VOLUME_MOUNT_PATH: '/data',
+    TRADERLINK_PLATFORM_DB_PATH: role.databasePath, TRADERLINK_PLATFORM_PUBLIC_ORIGIN: role.origin,
+    TRADERLINK_PLATFORM_BACKGROUND_WORKERS_MODE: 'disabled_isolated_routine' };
+  const image = 'sha256:' + digest('qualified fixture image');
+  assert.equal(installedIdentity(profile, image, env).image, image);
+  for (const key of ['RAILWAY_SERVICE_ID', 'RAILWAY_GIT_COMMIT_SHA', 'RAILWAY_VOLUME_ID', 'TRADERLINK_PLATFORM_BACKGROUND_WORKERS_MODE']) {
+    assert.throws(() => installedIdentity(profile, image, { ...env, [key]: 'different' }));
+  }
+});
 
 // 2026-12-03 05:19 UTC — Exercise the same server-only bundle conditions as the installed native verifier.
 function nativeBundle() {
@@ -423,6 +440,9 @@ with module['exclusive_writer_custody'](sys.argv[2]): pass
   assert.throws(renewal('wrong_lineage'), /routine|renewal_inventory_lineage_changed/);
   assert.match(renewal(f.inventory[1])().completeSha256, /^[a-f0-9]{64}$/u);
   const renewed = readActive();
+  const generationId = JSON.parse(fs.readFileSync(path.join(root, 'renewal-current.json'), 'utf8')).current.generationId;
+  const settlementInput = { ...childConfig, verifier: native };
+  assert.equal(readRoutineRecoverySettlement(settlementInput, generationId).outcome, 'completed');
   assert.deepEqual(renewed.owner, entry.owner);
   assert.equal(renewed.validUntilUtc, entry.validUntilUtc);
   assert.equal(renewed.admissionReceiptSha256, entry.admissionReceiptSha256);
@@ -437,6 +457,7 @@ with module['exclusive_writer_custody'](sys.argv[2]): pass
   assert.notDeepEqual(fs.readFileSync(f.backupPath), intactBackup);
   const pending = path.join(root, 'routine-renewal-pending.json');
   assert(fs.existsSync(pending));
+  assert.deepEqual(readRoutineRecoverySettlement(settlementInput, generationId), { outcome: 'unknown' });
   app.send('partial');
   assert.deepEqual((await once(app, 'message'))[0], { protected: true });
   assert.throws(renewal(f.inventory[1]), /routine_renewal_reconciliation_required/);

@@ -83,8 +83,12 @@ async function reconcileReleaseStep(input) {
   await ctx.session.assertLease(operation);
   const result = await ctx.session.verifyEvidence(operation, raw);
   if (result?.outcome === 'unknown') return ctx.status;
-  const receipt = verifiedReceipt(result, ['completed', 'not_applied']);
-  const type = receipt.outcome === 'completed' ? 'reconciled_completed' : 'reconciled_not_applied';
+  const outcomes = ['completed', 'not_applied'];
+  if (ctx.manifest.version === 3 && operation.step.id === 'deploy_and_activate_qualified_artifact') {
+    outcomes.push('failed_before_admission');
+  }
+  const receipt = verifiedReceipt(result, outcomes);
+  const type = 'reconciled_' + receipt.outcome;
   const reconciled = await persist(ctx, ctx.record, operation, type, receipt.receiptSha256);
   return inspectPlatformReleaseAttempt(ctx.manifest, reconciled);
 }

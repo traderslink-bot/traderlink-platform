@@ -191,14 +191,17 @@ function createImageOperations({ verifier, assertImageTarget, clock = Date.now }
       policyQualificationReceipt, admissionReceiptSha256: readLocal(root, approvalName).sha256 };
   }
 
-  function readRenewalSettlement(input) {
+  function readRenewalSettlement(input, routine) {
     assertImageTarget(input);
     a.match(input.generationId, uuid);
     const { root, generationId } = input;
     control.checkRoot(root);
     const record = name => readLocal(root, name);
     const lock = 'protocol-lock';
-    if (!absent(path.join(root, lock))) return { outcome: 'unknown', reason: 'volume_protocol_unsettled' };
+    const activeName = routine ? routine.runtimeRecord : active;
+    const unsettled = () => !absent(path.join(root, lock)) ||
+      (routine && !absent(path.join(root, routine.pendingRecord)));
+    if (unsettled()) return { outcome: 'unknown', reason: 'volume_protocol_unsettled' };
     try {
       const head = record('renewal-current.json');
       a.equal(head.value.current.generationId, generationId);
@@ -214,7 +217,7 @@ function createImageOperations({ verifier, assertImageTarget, clock = Date.now }
       a.equal(worker.value.kind, 'CANONICAL_INLINE_RENEWAL_SETTLED_V1');
       a.equal(worker.value.generationId, generationId);
       a.equal(worker.value.childrenLaunched, 0);
-      const activation = record(active);
+      const activation = record(activeName);
       a.equal(activation.sha256, current.value.activationSha256);
       const qualification = readPinned(root, activation.value.policyQualificationReceipt);
       a.equal(activation.value.policyQualificationReceipt.sha256, current.value.qualificationReceipt.sha256);
@@ -223,22 +226,25 @@ function createImageOperations({ verifier, assertImageTarget, clock = Date.now }
       const currentMarker = record(marker);
       a.equal(currentMarker.sha256, input.writeMarkerSha256);
       const state = control.readState(root, input.runId);
-      a.equal(state.targetSource, input.source);
-      a.equal(state.activeRuntimeAdmission.admissionReceiptSha256, activation.value.admissionReceiptSha256);
+      if (routine) routine.verifyRuntime(activation.value);
+      else {
+        a.equal(state.targetSource, input.source);
+        a.equal(state.activeRuntimeAdmission.admissionReceiptSha256, activation.value.admissionReceiptSha256);
+      }
       a.equal(current.value.originalImageAdmissionReceiptSha256, activation.value.admissionReceiptSha256);
       a.equal(current.value.staticValidUntilUtc, input.staticAuthorizationExpiresAt);
       a.equal(activation.value.validUntilUtc, input.staticAuthorizationExpiresAt);
       a.equal(qualification.value.appliedLedgerSha256, input.expectedLedgerSha256);
       a.equal(qualification.value.backupSha256, signedBackup.sha256);
-      if (!absent(path.join(root, lock)) || record('renewal-current.json').sha256 !== head.sha256 ||
-        record(active).sha256 !== activation.sha256 || record(input.backupName).sha256 !== signedBackup.sha256)
+      if (unsettled() || record('renewal-current.json').sha256 !== head.sha256 ||
+        record(activeName).sha256 !== activation.sha256 || record(input.backupName).sha256 !== signedBackup.sha256)
         return { outcome: 'unknown', reason: 'renewal_state_changed' };
       return { outcome: 'completed', head, complete: current, worker, backup: signedBackup, activation, qualification };
     } catch {
       const prefix = 'renewal-' + generationId;
       const retained = {};
       for (const name of [prefix + '-intent.json', prefix + '-qualification.json', prefix + '-inline-settlement.json',
-        prefix + '-complete.json', 'renewal-current.json', active]) {
+        prefix + '-complete.json', 'renewal-current.json', activeName]) {
         try { retained[name] = record(name).sha256; }
         catch (error) { if (error.code !== 'ENOENT') return { outcome: 'unknown', reason: 'unreadable_generation_record', retained }; }
       }
@@ -278,7 +284,7 @@ function createImageOperations({ verifier, assertImageTarget, clock = Date.now }
     const reviewFields = signedFields(review.raw, input.reviewPublicKey, 'traderlink:paid-stripe-erasure-release:v5', 25);
     const oldFields = signedFields(previous.raw, input.backupPublicKey, 'traderlink:paid-stripe-backup-inventory:v2', 7);
     const nextFields = signedFields(next.raw, input.backupPublicKey, 'traderlink:paid-stripe-backup-inventory:v2', 7);
-    a.equal(reviewFields[1], 'live');
+    a.equal(reviewFields[1], routine?.reviewAudience ?? 'live');
     a.equal(reviewFields[2], input.schemaSha256);
     a.equal(reviewFields[3], input.profileCatalogSha256);
     a.equal(reviewFields[5], input.expectedLedgerSha256);

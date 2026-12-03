@@ -48,7 +48,8 @@ function qualifyRuntimePolicyAfterSetup(input){
     const ledger=v.api().readAppliedPlatformMigrations(db);
     const release=JSON.parse(artifact(process.env.PARTNER_ALERT_STRIPE_ERASURE_REVIEW_PATH,32768).raw).fields;
     const backup=JSON.parse(artifact(process.env.PARTNER_ALERT_STRIPE_ERASURE_BACKUP_PATH,32768).raw).fields;
-    a.equal(release[0],'traderlink:paid-stripe-erasure-release:v5');a.equal(release[1],'live');
+    a.equal(release[0],'traderlink:paid-stripe-erasure-release:v5');
+    a.equal(release[1],process.env.TRADERLINK_PLATFORM_BACKGROUND_WORKERS_MODE==='disabled_isolated_routine'?'sandbox':'live');
     a.equal(release[23],input.profileRef);a.equal(release[24],'no_discord_effects');
     // Both signed inventory versions keep independent qualification expiry at6.
     const until=[release[15],backup[6],cat.value.qualificationValidUntilUtc,profile.valid_until_utc].sort()[0];

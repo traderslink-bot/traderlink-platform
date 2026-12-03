@@ -27,6 +27,13 @@ export async function registerTraderLinkHostedNodeRuntime(partnerProvider?: Part
       console.info("TraderLink isolated staging background workers disabled.");
       return;
     }
+    if (workerMode === "disabled_isolated_routine") {
+      const { verifyPlatformHostedRuntimeReadiness } = await import(
+        "./src/modules/platform/server/readiness/platform-hosted-runtime-readiness"
+      );
+      verifyPlatformHostedRuntimeReadiness();
+      return;
+    }
     const { runHostedPlatformMigrationMaintenance } = await import(
       "./src/modules/platform/server/database/run-hosted-platform-migration-maintenance"
     );
