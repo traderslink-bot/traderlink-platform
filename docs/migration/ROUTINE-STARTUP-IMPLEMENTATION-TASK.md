@@ -97,3 +97,9 @@ No hosted builds, Railway changes, deployments, production access, live signing,
 Keep the routine deployment path disabled for production.
 
 Return the implemented files, focused test results, remaining hosted acceptance requirements and any architectural concerns.
+
+## Execution and handoff
+
+Continue from the existing implementation on the isolated development branch `audit/v2-code-only-integration-20261202` in `traderslink-bot/traderlink-platform`. Complete the bounded implementation and focused local validation before reporting unless a concrete technical blocker prevents further progress. Continue unaffected work where safe. Do not run full regression, CI-equivalent suites, browser/E2E tests, production builds or large proof tests at this checkpoint. Preserve the complete previously documented operational inventory and the Phase 2 owner-operated migration and recovery objective; this checkpoint is limited to routine startup and recovery compatibility.
+
+Commit only shareable implementation and tests to the isolated development branch; do not merge into main. Keep private VPS source, signing material, credentials and sensitive operational evidence off GitHub. Return the exact repository, branch, commit SHA, changed files, focused test commands and results, limitations and remaining blockers to ChatGPT. No hosted build, hosted deployment or production change is authorized.
