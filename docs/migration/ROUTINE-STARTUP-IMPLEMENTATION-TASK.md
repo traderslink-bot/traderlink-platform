@@ -103,3 +103,26 @@ Return the implemented files, focused test results, remaining hosted acceptance 
 Continue from the existing implementation on the isolated development branch `audit/v2-code-only-integration-20261202` in `traderslink-bot/traderlink-platform`. Complete the bounded implementation and focused local validation before reporting unless a concrete technical blocker prevents further progress. Continue unaffected work where safe. Do not run full regression, CI-equivalent suites, browser/E2E tests, production builds or large proof tests at this checkpoint. Preserve the complete previously documented operational inventory and the Phase 2 owner-operated migration and recovery objective; this checkpoint is limited to routine startup and recovery compatibility.
 
 Commit only shareable implementation and tests to the isolated development branch; do not merge into main. Keep private VPS source, signing material, credentials and sensitive operational evidence off GitHub. Return the exact repository, branch, commit SHA, changed files, focused test commands and results, limitations and remaining blockers to ChatGPT. No hosted build, hosted deployment or production change is authorized.
+
+## Codex implementation report
+
+I completed the isolated SQLite startup, renewal and rollback checkpoint in [`traderslink-bot/traderlink-platform`](https://github.com/traderslink-bot/traderlink-platform) on `audit/v2-code-only-integration-20261202`. The [implementation commit `2405cbd9fa56f80004fd62feaee2b866fe02d18f`](https://github.com/traderslink-bot/traderlink-platform/commit/2405cbd9fa56f80004fd62feaee2b866fe02d18f) lists all 13 changed files.
+
+**Rollback passed locally.** The existing startup wrapper admitted an isolated test app against a schema-213 SQLite fixture. The app committed a new record and deleted an account. The exact approved predecessor then started against the same database and WAL, reported ready, and preserved both changes.
+
+An OS-held writer lock on the database directory blocked a second application process and excluded raw database transfer. A writable descendant retained custody after its parent exited. Recovery renewal used the existing short-lived protocol lock and separate signed authorization while the application stayed active. Renewal preserved the recovery lineage and original authorization deadline. An interrupted renewal held startup and account erasure pending reconciliation. The test restored settled synthetic evidence before continuing. Pending migrations, changed deletion enforcement and incompatible rollback artifacts were refused. Existing controller, operation-authority and controlled same-schema tests passed.
+
+**Focused validation.** The Node suite passed 46 tests. The Vitest suite passed 38 tests. After tightening the interrupted-renewal guard, all eight routine tests passed again, along with ESLint on the two changed TypeScript files.
+
+```bash
+node --test --test-concurrency=1 scripts/platform/{routine-release-eligibility,combined-213-same-schema,combined-213-operation-authority,release-procedure,release-controller,release-attempt-state}.test.cjs
+vitest run --maxWorkers=1 --no-file-parallelism \
+  src/modules/partner-alerts/server/partner-alert-stripe-erasure-worker-input-v5.test.ts \
+  src/modules/platform/server/privacy/platform-erasure-213-scope.test.ts \
+  src/modules/journal/server/demo/journal-demo-setup-worker.test.ts
+node --test scripts/platform/routine-release-eligibility.test.cjs
+eslint src/modules/journal/server/demo/journal-demo-setup-worker.ts \
+  src/modules/partner-alerts/server/partner-alert-stripe-erasure-worker-input.ts
+```
+
+**Hosted acceptance remains open.** The local proof used the actual startup wrapper and custody checks with a test app and synthetic signing material. The hosted path needs authenticated image and volume evidence, proven exclusive custody across the Railway switch, real application readiness, and an exact-image rollback with approved configuration. Acceptance must cover a candidate that fails before recording admission. The routine path remains disabled for production. No Railway or production changes were made.
