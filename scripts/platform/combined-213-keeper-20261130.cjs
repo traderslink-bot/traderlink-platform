@@ -57,7 +57,9 @@ function recordTerminalKeeper({root,role,deployment,activationSha256,application
     nativeSuccessAsserted:false,recoveryAuthorized:false,atUtc:new Date().toISOString()});
 }
 
-async function main(){
+async function main(isolatedRoutine){
+  // 2026-12-03 05:50 UTC — Only the local harness can supply these ports. The installed entrypoint has no routine dispatch.
+  if (isolatedRoutine !== undefined) return require('./combined-213-routine-runtime.cjs').startRoutine(isolatedRoutine);
   const role=control.read('/app/combined210-image-role.json');
   if(!['maintenance213','transitional213','final213','recovery213'].includes(role.role))throw Error('unknown210image_role');
   for(const [name,value]of Object.entries({RAILWAY_PROJECT_ID:role.projectId,RAILWAY_ENVIRONMENT_ID:role.environmentId,
@@ -135,4 +137,4 @@ function activateVerifiedTarget({root,role,activation},loadVerifier){
 }
 
 if(require.main===module)main().catch(()=>{process.stderr.write('combined210_keeper_boot_hold\n');process.exitCode=1;});
-module.exports={maintenanceHandler,checkFile,activateVerifiedTarget,recordTerminalKeeper,readActivationRaw};
+module.exports={main,maintenanceHandler,checkFile,activateVerifiedTarget,recordTerminalKeeper,readActivationRaw};

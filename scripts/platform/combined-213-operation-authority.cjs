@@ -6,6 +6,7 @@ const sha = /^[a-f0-9]{64}$/u;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 const methods = Object.freeze({
   suspend: 'suspend_predecessor_activation', arm: 'qualify_and_arm_keeper', renew: 'renew_and_rebind_recovery_inventory',
+  routine: 'deploy_and_activate_qualified_artifact',
 });
 const digest = data => c.createHash('sha256').update(data).digest('hex');
 

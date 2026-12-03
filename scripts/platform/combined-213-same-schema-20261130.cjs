@@ -246,18 +246,20 @@ function createImageOperations({ verifier, assertImageTarget, clock = Date.now }
     }
   }
 
-  function renewSameSchemaInventory(input) {
+  function renewSameSchemaInventory(input, routine) {
     const { root, runId, controlLease, generationId } = input;
     a.match(generationId, uuid);
+    if (routine) a(absent(path.join(root, routine.pendingRecord)), 'routine_renewal_reconciliation_required');
     const { state, first } = guard(input, controlLease);
-    a.equal(state.targetSource, input.source);
+    if (!routine) a.equal(state.targetSource, input.source);
     a(absent(path.join(root, 'inventory-renewals', 'renewal-lock')), 'earlier_renewal_lock_present');
-    const activation = readLocal(root, active);
+    const activeName = routine ? routine.runtimeRecord : active;
+    const activation = readLocal(root, activeName);
     const previous = readLocal(root, input.backupName);
     const review = readPinned(root, input.releaseReview);
     const next = readPinned(root, input.candidateBackup);
     const registry = readPinned(root, input.registry);
-    const admission = state.activeRuntimeAdmission;
+    const admission = routine ? routine.verifyRuntime(activation.value) : state.activeRuntimeAdmission;
     a.equal(activation.value.source, input.source);
     a.equal(activation.value.deployment, input.deployment);
     a.equal(activation.value.imageDigest, input.imageDigest);
@@ -296,13 +298,21 @@ function createImageOperations({ verifier, assertImageTarget, clock = Date.now }
     for (const ref of oldFields[5].recoveryPointRefs) a(nextFields[5].recoveryPointRefs.includes(ref), 'prior_recovery_point_dropped');
     const observed = time(nextFields[3]);
     const until = time(nextFields[6]);
+    if (routine) a(until > time(oldFields[6]), 'routine_renewal_must_extend_inventory');
     a(time(oldFields[6]) > clock() && time(nextFields[4]) <= observed && observed <= clock() &&
       clock() - observed <= 3600000 && time(input.operationExpiresAtUtc) < until &&
       until <= Math.min(observed + 21600000, time(input.staticAuthorizationExpiresAt)), 'renewal_deadline_invalid');
     const prefix = 'renewal-' + generationId;
     const verifyInput = { ...input, qualificationReceipt: activation.value.policyQualificationReceipt };
     a.equal(verifier.verifyRuntimePolicyArtifacts(verifyInput).qualified, true);
+    if (routine) {
+      const mounted = verifier.verifyRoutineMountedEvidence(verifyInput, controlLease);
+      a.equal(mounted.recovery.authorizationExpiresAt, input.staticAuthorizationExpiresAt);
+      a.deepEqual(mounted.databaseIdentity, activation.value.databaseIdentity);
+      a.equal(mounted.recovery.lineage, activation.value.lineage);
+    }
     guard(input, controlLease);
+    if (routine) control.write(root, routine.pendingRecord, { generationId, priorRuntimeSha256: activation.sha256 });
     control.write(root, prefix + '-intent.json', { generationId, writeMarkerSha256: first.sha256, oldBackup: previous.sha256,
       oldActivation: activation.sha256, nextBackup: sha(next.raw), priorHead: head?.sha256 ?? null });
     control.write(root, prefix + '-previous-backup.json', previous.value);
@@ -317,7 +327,8 @@ function createImageOperations({ verifier, assertImageTarget, clock = Date.now }
     try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
     guard(input, controlLease);
     const qualificationName = prefix + '-qualification.json';
-    const qualification = verifier.qualifyRuntimePolicyAfterSetup({ ...input, receiptName: qualificationName });
+    const qualification = verifier.qualifyRuntimePolicyAfterSetup({ ...input,
+      source: routine ? state.targetSource : input.source, receiptName: qualificationName });
     a.equal(qualification.receipt.backupSha256, sha(next.raw));
     a.equal(qualification.receipt.reviewSha256, sha(review.raw));
     a.equal(qualification.receipt.appliedLedgerSha256, input.expectedLedgerSha256);
@@ -325,8 +336,9 @@ function createImageOperations({ verifier, assertImageTarget, clock = Date.now }
     const nextActivation = { ...activation.value, policyQualificationReceipt: qualificationReceipt };
     a.equal(verifier.verifyRuntimePolicyArtifacts({ ...input, qualificationReceipt }).qualified, true);
     guard(input, controlLease);
-    a.equal(readLocal(root, active).sha256, activation.sha256);
-    control.write(root, active, nextActivation, true);
+    a.equal(readLocal(root, activeName).sha256, activation.sha256);
+    if (routine) routine.verifyRuntime(activation.value);
+    control.write(root, activeName, nextActivation, true);
     guard(input, controlLease);
     const settlement = prefix + '-inline-settlement.json';
     control.write(root, settlement, { kind: 'CANONICAL_INLINE_RENEWAL_SETTLED_V1', generationId, childrenLaunched: 0 });
@@ -335,12 +347,17 @@ function createImageOperations({ verifier, assertImageTarget, clock = Date.now }
       source: input.source, deployment: input.deployment, imageDigest: input.imageDigest,
       originalImageAdmissionReceiptSha256: admission.admissionReceiptSha256,
       staticValidUntilUtc: input.staticAuthorizationExpiresAt, backupSha256: sha(next.raw),
-      activationSha256: readLocal(root, active).sha256, qualificationReceipt,
+      activationSha256: readLocal(root, activeName).sha256, qualificationReceipt,
       inlineSettlementSha256: readLocal(root, settlement).sha256 });
     const complete = readLocal(root, completed);
     guard(input, controlLease);
     a.equal(absent(currentHead) ? null : readLocal(root, 'renewal-current.json').sha256, head?.sha256 ?? null);
     control.write(root, 'renewal-current.json', { current: { generationId, sha256: complete.sha256 }, previous: head?.value.current ?? null }, true);
+    if (routine) {
+      fs.unlinkSync(path.join(root, routine.pendingRecord));
+      const directory = fs.openSync(root, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+      try { fs.fsyncSync(directory); } finally { fs.closeSync(directory); }
+    }
     return { completeSha256: complete.sha256 };
   }
 
@@ -389,8 +406,14 @@ function createImageOperations({ verifier, assertImageTarget, clock = Date.now }
     return control.locked(input.root, input.runId, controlLease => renewSameSchemaInventory({ ...input, controlLease }));
   }
 
+  // 2026-12-03 05:50 UTC — The isolated runtime supplies a live writer check. Legacy dispatch still uses runRenewal.
+  function runRoutineRenewal(input, routine) {
+    return control.locked(input.root, input.runId, controlLease =>
+      renewSameSchemaInventory({ ...input, controlLease }, routine));
+  }
+
   return { suspendPredecessor, prepareAndQualifySameSchema, publishSameSchemaActivation, armSameSchemaKeeper,
-    renewSameSchemaInventory, runRenewal, readRenewalSettlement, guard };
+    renewSameSchemaInventory, runRenewal, runRoutineRenewal, readRenewalSettlement, guard };
 }
 
 // 2026-12-03 03:58 UTC — Image-local entry. Importing it does not open SQLite or read credentials.

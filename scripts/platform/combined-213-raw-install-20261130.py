@@ -89,7 +89,7 @@ def run(config_path, expected_config_sha):
     deadline_ms = int(datetime.datetime.fromisoformat(cfg['ownerWindowEndUtc'].replace('Z', '+00:00')).timestamp() * 1000)
     now_ms = time.time() * 1000
     p.require(now_ms < deadline_ms <= now_ms + 24 * 60 * 60 * 1000, 'raw_driver_owner_window')
-    with p.Control(cfg['root'], cfg['runId']) as control:
+    with p.exclusive_writer_custody(cfg['databasePath']), p.Control(cfg['root'], cfg['runId']) as control:
         control.assert_no_target_writes()
         state = control.state()
         p.require(state['targetSource'] == cfg['source'] and state['targetSchemaSha256'] == cfg['schemaSha256'], 'raw_target_source')

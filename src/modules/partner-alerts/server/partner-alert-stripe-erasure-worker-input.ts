@@ -2,7 +2,8 @@ import "server-only";
 import { readPartnerAlertIsolatedStaging } from "./partner-alert-isolated-staging";
 
 import { createHash, createPrivateKey, createPublicKey, randomUUID, verify, type KeyObject } from "node:crypto";
-import { dirname, isAbsolute } from "node:path";
+import { lstatSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
 import type Database from "better-sqlite3";
 import { partnerAlertRecoveryPointRefs, type PartnerAlertBackupExposure } from "./partner-alert-backup-exposure";
 import { platformPaidStripeConnectBillingMigration } from "../../platform/server/database/migrations/0209_platform_paid_stripe_connect_billing";
@@ -121,8 +122,14 @@ export function readPartnerAlertStripeErasureWorkerInputs(db: Database.Database,
     return provider && sha(JSON.stringify(provider.outputBindings)) === outputBindingsSha256
       && (!hasV5 || provider.outputBindings.every(isPartnerAlertReviewDiscordTarget)) ? provider : null;
   };
+  // 2026-12-03 05:52 UTC — The admitted routine app holds erasure while a renewal is unsettled.
+  const requireSettledRoutineInventory = () => {
+    if (env.TRADERLINK_ROUTINE_WRITER_FD !== undefined &&
+      lstatSync(join(dirname(db.name), "routine-renewal-pending.json"), { throwIfNoEntry: false })) return fail();
+  };
   let verifiedSchemaVersion: number | undefined;
   const assertCurrentRelease = () => {
+    requireSettledRoutineInventory();
     if (readPartnerAlertIsolatedStaging(env)?.fingerprint !== staging?.fingerprint) return fail();
     const ledger = readAppliedPlatformMigrations(db), tail = ledger.at(-1);
     const matchingBilling = (row: typeof tail) => row?.migration_id === billing.migrationId
@@ -172,10 +179,12 @@ export function readPartnerAlertStripeErasureWorkerInputs(db: Database.Database,
   const tombstoneLedger = new PartnerAlertTombstoneLedger({path:ledgerPath,root:dirname(ledgerPath),ledgerId:backupInventoryId,keyRef,key:ledgerKey});
   tombstoneLedger.read();
   const horizon = (): PartnerAlertBackupExposure => {
+    requireSettledRoutineInventory();
     const now = nowUtc();
     const fields = signedFields(env.PARTNER_ALERT_STRIPE_ERASURE_BACKUP_PATH,
       backupKey, { "traderlink:paid-stripe-backup-inventory:v1": 7, "traderlink:paid-stripe-backup-inventory:v2": 7 });
     const [format, lineage, snapshot, observed, latest, exposure, until] = fields;
+    requireSettledRoutineInventory();
     const createdAt = utc(latest);
     if (lineage !== backupInventoryId || typeof snapshot !== "string" || !hex.test(snapshot) || utc(observed) > now
       || utc(until) <= now || createdAt > utc(observed)) return fail();

@@ -4,6 +4,7 @@
 // Auth/profile/normal worker startup, provider calls, cleanup or blind retry.
 const fs=require('node:fs'),path=require('node:path'),a=require('node:assert/strict');
 const c=require('./combined-213-control-20261130.cjs'),v=require('./combined-213-native-verification-20261130.cjs');
+const {acquireWriterCustody}=require('./combined-213-writer-custody.cjs');
 const TARGET='f33725372503b7104b3b0ccc6094f2066953ad237690177bcad5e5dc1b102ff9';
 const OLD='e2b148f268e6ca409263612d1bc3b3457955db2e6ef07c390c3ba8a45e063016';
 const decimal=n=>{a(typeof n==='string'&&/^\d+$/.test(n));return BigInt(n);};
@@ -37,7 +38,9 @@ function capacity(input,stage){const receipt=JSON.parse(fs.readFileSync(input.ca
   a(tmp.bavail*tmp.bsize>=decimal(receipt.tmpAdditionalPeakBytes));a(data.bavail*data.bsize>=decimal(receipt.dataAdditionalPeakBytes));
   a(decimal(receipt.maxOfflineMainBytes)>0n);a(decimal(receipt.offlineScratchAndJournalsPeakBytes)>0n);
   a.equal(receipt.ownedAccountingMethod,'subtract_only_exact_allocations_already_in_used');return receipt;}
-async function prepareOfflineTarget(input){targetEnvironment(input);return c.lockedAsync(input.root,input.runId,async lease=>{
+// 2026-12-03 05:52 UTC — Maintenance must own the same database directory before snapshot or offline work.
+async function prepareOfflineTarget(input){targetEnvironment(input);const writer=acquireWriterCustody(input.databasePath);
+try{return await c.lockedAsync(input.root,input.runId,async lease=>{
   const state=c.readState(input.root,input.runId);a.equal(state.phase,'MAINTENANCE_HOLD');a(!fs.existsSync(input.root+'/TARGET_WRITES_ADMITTED.json'));
   const deadline=Date.parse(input.ownerWindowEndUtc),guard=()=>{c.assertLease(lease,input.root,input.runId);a(Date.now()<deadline,'owner_window_reached');};guard();
   const reviewed=capacity(input,'before_backup');
@@ -119,7 +122,7 @@ async function prepareOfflineTarget(input){targetEnvironment(input);return c.loc
   return {kind:'EXACT213_OFFLINE_TARGET_VERIFIED_NOT_LIVE_INSTALL',runId:input.runId,source:input.source,
     originalBackupSha256:evidence.backup.fileSha256,offlineTargetSha256:target.fileSha256,verificationReceiptSha256:targetSha,
     targetCount:213,liveSqlWrites:0,allOwnedDatabaseHandlesClosed:true};
-});}
+});}finally{fs.closeSync(writer.fd);}}
 function verifyInstalledTarget(input){return c.locked(input.root,input.runId,controlLease=>{
   const state=c.readState(input.root,input.runId);a.equal(state.phase,'INSTALL_HASH_VERIFIED');
   const raw=fs.readFileSync(input.root+'/offline-intent.json');a.equal(v.sha(raw),state.intentSha256);const original=JSON.parse(raw);

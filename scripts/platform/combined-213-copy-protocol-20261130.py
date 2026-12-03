@@ -6,6 +6,7 @@ independent resource/admission proofs are bound. Tests use tiny private files.
 Original checkpoint is read-only and never removed or overwritten here.
 """
 import fcntl
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -19,6 +20,22 @@ SQLITE_LOCK_LENGTH = 512
 BLOCK = 1024 * 1024
 MAX_RECORD_BYTES = 32768
 WRITE_MILESTONE = 'TARGET_WRITES_ADMITTED.json'
+
+
+# 2026-12-03 05:50 UTC — Raw transfer must exclude the same writer, even between SQLite transactions.
+@contextmanager
+def exclusive_writer_custody(database_path):
+    directory = Path(database_path).parent
+    require(directory.resolve(strict=True) == directory, 'writer_directory_alias')
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise Hold('writer_custody_unavailable') from error
+        yield
+    finally:
+        os.close(fd)
 
 
 class Hold(RuntimeError):

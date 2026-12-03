@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { readFileSync, writeFileSync } from "node:fs";
+import { fstatSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { runPlatformMigrations } from "@/src/modules/platform/server/database/run-platform-migrations";
@@ -13,6 +13,23 @@ import { JournalDemoAccountRepository } from "@/src/modules/journal/server/demo/
 import { withPlatformWorkerDatabase } from "@/src/modules/platform/server/database/open-platform-database";
 import { JOURNAL_DEMO_CURRENT_VERSION_ID } from "@/src/modules/journal/server/demo/journal-demo-current-version";
 import { JournalDemoMaterializer } from "@/src/modules/journal/server/demo/journal-demo-materializer";
+
+// 2026-12-03 05:50 UTC — A publisher that outlives the web process must retain the same writer lock.
+function routineWriterDescriptor(databasePath: string | undefined): number | undefined {
+  const inherited = process.env.TRADERLINK_ROUTINE_WRITER_FD;
+  if (inherited === undefined) return undefined;
+  const fd = Number(inherited);
+  if (!databasePath || !/^\d+$/u.test(inherited) || !Number.isSafeInteger(fd) || fd < 3) {
+    throw new Error("prepared_demo_writer_custody");
+  }
+  const directory = statSync(dirname(databasePath), { bigint: true });
+  const held = fstatSync(fd, { bigint: true });
+  if (!held.isDirectory() || held.ino !== directory.ino || held.dev !== directory.dev ||
+    !/^lock:\s+\d+: FLOCK\s+ADVISORY\s+WRITE\s/mu.test(readFileSync(`/proc/self/fdinfo/${fd}`, "utf8"))) {
+    throw new Error("prepared_demo_writer_custody");
+  }
+  return fd;
+}
 
 function materializeDemo(database: Database.Database, scope: WorkspaceAccessScope, account: {
   accountId: string; baseCurrency: string; tradingTimezone: string;
@@ -33,13 +50,15 @@ function materializeDemo(database: Database.Database, scope: WorkspaceAccessScop
   }, join(dirname(__filename), "journal-demo-schema.sqlite"), input => {
     // Node SQLite and better-sqlite3 must not open the same file in the same
     // PID. SQLite's POSIX file-lock bookkeeping is local to each library.
+    const writerFd = routineWriterDescriptor(process.env.TRADERLINK_PLATFORM_DB_PATH);
     const result = execFileSync(process.execPath, [__filename, "--publish-prepared-demo"], {
       input: JSON.stringify(input), encoding: "utf8", maxBuffer: 64 * 1024,
-      stdio: ["pipe", "pipe", "inherit"],
+      stdio: writerFd === undefined ? ["pipe", "pipe", "inherit"] : ["pipe", "pipe", "inherit", writerFd],
       env: {
         NODE_ENV: process.env.NODE_ENV,
         NODE_PATH: process.env.NODE_PATH,
         TRADERLINK_PLATFORM_DB_PATH: process.env.TRADERLINK_PLATFORM_DB_PATH,
+        ...(writerFd === undefined ? {} : { TRADERLINK_ROUTINE_WRITER_FD: "3" }),
       },
     });
     return JSON.parse(result);
@@ -140,5 +159,6 @@ if (!parentPort && process.argv[2] === "--publish-prepared-demo") {
   if (input.databasePath !== process.env.TRADERLINK_PLATFORM_DB_PATH) {
     throw new Error("prepared_demo_database_path");
   }
+  routineWriterDescriptor(input.databasePath);
   process.stdout.write(JSON.stringify(publishPreparedDemo(input)));
 }

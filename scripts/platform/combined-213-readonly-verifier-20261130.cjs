@@ -84,13 +84,14 @@ function verifyRuntimePolicyArtifacts(input){a(input.qualificationReceipt);const
     return {qualified:true,source:proof.source,runId:proof.runId,profileRef:input.profileRef,profileGeneration:input.profileGeneration};
   }finally{db.close();}}
 // 2026-12-03 05:18 UTC — Observe current protection under the existing volume protocol lease. This never admits application writes.
-function verifyRoutineMountedEvidence(input) {
+function verifyRoutineMountedEvidence(input, controlLease) {
   const { root, runId, databasePath } = input;
   a(!Object.keys(process.env).some(key => key.startsWith('TRADERLINK_PLATFORM_MAINTENANCE_') ||
     key.startsWith('TRADERLINK_PLATFORM_RESTORE_')), 'routine_maintenance_or_restore_configured');
   a.equal(process.env.TRADERLINK_PLATFORM_DB_PATH, databasePath);
   a.equal(path.dirname(input.qualificationReceipt.path), root, 'routine_qualification_outside_protocol_root');
-  return c.locked(root, runId, lease => {
+  const verify = lease => {
+    c.assertLease(lease, root, runId);
     const state = c.readState(root, runId);
     a.equal(state.phase, 'TARGET_WRITES_ADMITTED', 'routine_database_operation_active');
     a.equal(state.nativeSetupPending, false, 'routine_native_setup_pending');
@@ -108,6 +109,8 @@ function verifyRoutineMountedEvidence(input) {
       'routine_database_identity_changed');
 
     const config = configurationFingerprint(), pins = signedArtifactPins();
+    const review = artifact(process.env.PARTNER_ALERT_STRIPE_ERASURE_REVIEW_PATH, 32768);
+    a.equal(review.sha256, pins.reviewSha256);
     const structure = v.verifyStructure({ databasePath, expectedSchemaSha256: input.schemaSha256 });
     const policy = verifyRuntimePolicyArtifacts(input);
     a.equal(policy.runId, runId);
@@ -140,8 +143,10 @@ function verifyRoutineMountedEvidence(input) {
     c.assertLease(lease, root, runId);
     return { ...structure, databaseIdentity, migrationManifestSha256, writeMarkerSha256: markerArtifact.sha256,
       recovery: { ...pins, configurationFingerprint: config, lineage: horizon.inventoryRef,
-        qualificationSha256: input.qualificationReceipt.sha256, validUntilUtc: proof.validUntilUtc } };
-  });
+        qualificationSha256: input.qualificationReceipt.sha256, validUntilUtc: proof.validUntilUtc,
+        authorizationExpiresAt: JSON.parse(review.raw).fields[15] } };
+  };
+  return controlLease ? verify(controlLease) : c.locked(root, runId, verify);
 }
 
 module.exports={verifyStructure:v.verifyStructure,verifyRuntimePolicyArtifacts,qualifyRuntimePolicyAfterSetup,verifyRoutineMountedEvidence};
