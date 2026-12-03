@@ -83,4 +83,65 @@ function verifyRuntimePolicyArtifacts(input){a(input.qualificationReceipt);const
     a.equal(row.reference_policy,'hold_signer_and_shared_owner');a(row.valid_until_utc>new Date().toISOString()&&row.valid_until_utc<=profile.validUntilUtc);
     return {qualified:true,source:proof.source,runId:proof.runId,profileRef:input.profileRef,profileGeneration:input.profileGeneration};
   }finally{db.close();}}
-module.exports={verifyStructure:v.verifyStructure,verifyRuntimePolicyArtifacts,qualifyRuntimePolicyAfterSetup};
+// 2026-12-03 05:18 UTC — Observe current protection under the existing volume protocol lease. This never admits application writes.
+function verifyRoutineMountedEvidence(input) {
+  const { root, runId, databasePath } = input;
+  a(!Object.keys(process.env).some(key => key.startsWith('TRADERLINK_PLATFORM_MAINTENANCE_') ||
+    key.startsWith('TRADERLINK_PLATFORM_RESTORE_')), 'routine_maintenance_or_restore_configured');
+  a.equal(process.env.TRADERLINK_PLATFORM_DB_PATH, databasePath);
+  a.equal(path.dirname(input.qualificationReceipt.path), root, 'routine_qualification_outside_protocol_root');
+  return c.locked(root, runId, lease => {
+    const state = c.readState(root, runId);
+    a.equal(state.phase, 'TARGET_WRITES_ADMITTED', 'routine_database_operation_active');
+    a.equal(state.nativeSetupPending, false, 'routine_native_setup_pending');
+    a(!fs.lstatSync(path.join(root, 'inventory-renewals', 'renewal-lock'), { throwIfNoEntry: false }),
+      'routine_renewal_active');
+    const markerPath = path.join(root, 'TARGET_WRITES_ADMITTED.json');
+    const markerArtifact = artifact(markerPath, 32768);
+    const marker = JSON.parse(markerArtifact.raw);
+    a.equal(marker.runId, runId);
+    a.equal(marker.targetSchemaSha256, input.schemaSha256);
+    a.equal(state.targetSchemaSha256, input.schemaSha256);
+    const { device, inode, uid } = v.identity(databasePath);
+    const databaseIdentity = { device, inode, uid };
+    for (const key of Object.keys(databaseIdentity)) a.equal(databaseIdentity[key], state.originalLiveIdentity[key],
+      'routine_database_identity_changed');
+
+    const config = configurationFingerprint(), pins = signedArtifactPins();
+    const structure = v.verifyStructure({ databasePath, expectedSchemaSha256: input.schemaSha256 });
+    const policy = verifyRuntimePolicyArtifacts(input);
+    a.equal(policy.runId, runId);
+    a.equal(policy.source, state.activeRuntimeAdmission.source, 'routine_current_qualification_source_mismatch');
+    const proof = JSON.parse(artifact(input.qualificationReceipt.path, 32768).raw);
+    const { calculatePlatformMigrationChecksum } = require('../../src/modules/platform/server/database/platform-migration-contract.ts');
+    const migrationManifestSha256 = v.sha(JSON.stringify(v.api().platformMigrationManifest.map(migration =>
+      [migration.migrationId, migration.moduleNamespace, migration.executionOrder, calculatePlatformMigrationChecksum(migration)])));
+
+    const db = v.open(databasePath, false);
+    let horizon;
+    try {
+      db.pragma('query_only=ON');
+      const { readPartnerAlertStripeErasureWorkerInputs } = require('../../src/modules/partner-alerts/server/partner-alert-stripe-erasure-worker-input.ts');
+      const worker = readPartnerAlertStripeErasureWorkerInputs(db);
+      a.equal(worker?.releaseFormat, 'v5');
+      a.equal(worker.erasureProfileRef, input.profileRef);
+      a.equal(worker.effectMode, 'no_discord_effects');
+      a.equal(worker.appliedLedgerSha256, structure.appliedLedgerSha256);
+      horizon = worker.erasureRuntime.readBackupExposure();
+      a.equal(horizon.kind, 'until_confirmed_disposition');
+    } finally { db.close(); }
+
+    a.deepEqual(signedArtifactPins(), pins, 'routine_recovery_generation_changed');
+    a.equal(configurationFingerprint(), config, 'routine_configuration_changed');
+    a.equal(artifact(input.qualificationReceipt.path, 32768).sha256, input.qualificationReceipt.sha256);
+    const after = v.identity(databasePath);
+    for (const key of Object.keys(databaseIdentity)) a.equal(after[key], databaseIdentity[key], 'routine_database_identity_changed');
+    a.equal(artifact(markerPath, 32768).sha256, markerArtifact.sha256);
+    c.assertLease(lease, root, runId);
+    return { ...structure, databaseIdentity, migrationManifestSha256, writeMarkerSha256: markerArtifact.sha256,
+      recovery: { ...pins, configurationFingerprint: config, lineage: horizon.inventoryRef,
+        qualificationSha256: input.qualificationReceipt.sha256, validUntilUtc: proof.validUntilUtc } };
+  });
+}
+
+module.exports={verifyStructure:v.verifyStructure,verifyRuntimePolicyArtifacts,qualifyRuntimePolicyAfterSetup,verifyRoutineMountedEvidence};
