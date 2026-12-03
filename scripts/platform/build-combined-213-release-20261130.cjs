@@ -25,6 +25,7 @@ a(!fs.existsSync(out));fs.mkdirSync(out,{mode:0o700});
 const rawEntries={
  'server.js':'scripts/platform/combined-213-keeper-20261130.cjs',
  'combined-213-control-20261130.cjs':'scripts/platform/combined-213-control-20261130.cjs',
+ 'combined-213-same-schema-20261130.cjs':'scripts/platform/combined-213-same-schema-20261130.cjs',
  'combined-213-copy-protocol-20261130.py':'scripts/platform/combined-213-copy-protocol-20261130.py',
  'combined-213-raw-install-20261130.py':'scripts/platform/combined-213-raw-install-20261130.py',
  'combined213-image-predeploy.cjs':'scripts/platform/combined-213-image-predeploy-20261130.cjs',
@@ -77,6 +78,17 @@ const role={version:1,role:'final213',expectedRuntimeUid:0,expectedRuntimeGid:0,
  databasePath:'/data/traderlink-platform.sqlite',applicationSource:source,schemaSha256:schema,
  applicationEntrySha256,readOnlyVerifierSha256:installedSourcePins['/app/combined213-readonly-verifier.cjs'],installedSourcePins,
  purpose:'Keeper-first final and same immutable artifact forward recovery. Never old-checkpoint copyback after target write admission.'};
+// 2026-12-03 04:11 UTC — An explicit isolated image target cannot reuse a default production identifier.
+if(process.env.TRADERLINK_213_ISOLATED_IMAGE_TARGET){
+ const target=JSON.parse(process.env.TRADERLINK_213_ISOLATED_IMAGE_TARGET);
+ const fields=['environmentId','projectId','runId','serviceId'];
+ a.deepEqual(Object.keys(target).sort(),fields);
+ for(const name of fields){
+  a.match(target[name],/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u);
+  a.notEqual(target[name],role[name],'isolated_image_targets_production');
+ }
+ Object.assign(role,target);
+}
 const rawRole=JSON.stringify(role,null,2)+'\n';a(Buffer.byteLength(rawRole)<32768);
 fs.writeFileSync(path.join(out,'combined210-image-role.json'),rawRole,{mode:0o400,flag:'wx'});
 console.log(JSON.stringify({stage:'combined213_operations_packaged',source,sourceInputCount:allInputs.size,

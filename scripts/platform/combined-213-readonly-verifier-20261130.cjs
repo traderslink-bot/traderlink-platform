@@ -26,7 +26,10 @@ function catalog(expected){a.match(expected,/^[a-f0-9]{64}$/);const file=path.re
   return {value,reviewed};}
 function signedArtifactPins(){return {reviewSha256:artifact(process.env.PARTNER_ALERT_STRIPE_ERASURE_REVIEW_PATH,32768).sha256,
   backupSha256:artifact(process.env.PARTNER_ALERT_STRIPE_ERASURE_BACKUP_PATH,32768).sha256};}
-function qualifyRuntimePolicyAfterSetup(input){return c.locked(input.root,input.runId,()=>{
+// 2026-12-03 03:58 UTC — Forward admission and renewal reuse the caller's verified volume protocol lease.
+function qualifyRuntimePolicyAfterSetup(input){
+ const qualify=controlLease=>{
+  c.assertLease(controlLease,input.root,input.runId);
   const state=c.readState(input.root,input.runId),marker=c.read(input.root+'/TARGET_WRITES_ADMITTED.json');
   a.equal(state.phase,'TARGET_WRITES_ADMITTED');a.equal(marker.runId,input.runId);
   a.equal(state.targetSource,input.source);a.equal(state.targetSchemaSha256,input.schemaSha256);
@@ -58,7 +61,9 @@ function qualifyRuntimePolicyAfterSetup(input){return c.locked(input.root,input.
       effectMode:'no_discord_effects',queryOnlySqlEnforced:true,oldCheckpointCopybackForbidden:true};
     c.write(input.root,input.receiptName,receipt);return {receipt,sha256:v.sha(fs.readFileSync(path.join(input.root,input.receiptName)))};
   }finally{db.close();}
-});}
+ };
+ return input.controlLease?qualify(input.controlLease):c.locked(input.root,input.runId,qualify);
+}
 function verifyRuntimePolicyArtifacts(input){a(input.qualificationReceipt);const {path:receiptPath,sha256}=input.qualificationReceipt;
   const data=artifact(receiptPath,32768),s=fs.lstatSync(receiptPath);a.equal(s.uid,process.getuid());a.equal(s.mode&0o777,0o600);a.equal(data.sha256,sha256);
   const proof=JSON.parse(data.raw);a.equal(proof.kind,'ACTUAL213_POST_BARRIER_CANONICAL_RUNTIME_QUALIFICATION');

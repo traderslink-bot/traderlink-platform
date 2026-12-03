@@ -14,14 +14,22 @@ function bytes(file,maximum){
  try{const s=fs.fstatSync(fd);a(s.isFile());a.equal(s.nlink,1);a(s.size>0&&s.size<=maximum);const b=fs.readFileSync(fd);a.equal(b.length,s.size);return b;}
  finally{fs.closeSync(fd);}
 }
-function main(){
+// 2026-12-03 03:58 UTC — A reviewed private gate may supply the exact isolated or hosted target.
+function main({expectedTarget,emit=true}={}){
  a.equal(process.getuid(),0);a.equal(process.getgid(),0);a.equal(process.cwd(),'/app');
  a.equal(process.platform,'linux');a.equal(process.versions.node.split('.')[0],'24');a.equal(process.versions.modules,'137');
  const roleBytes=bytes('/app/combined210-image-role.json',MAX_MANIFEST),role=JSON.parse(roleBytes);
  a(['final213','recovery213'].includes(role.role));a.equal(role.targetCount,213);a.equal(role.nativeTargetContract,"platform_213_v1");
  a.equal(role.expectedRuntimeUid,0);a.equal(role.expectedRuntimeGid,0);
+ if(expectedTarget){
+  for(const name of ['projectId','environmentId','serviceId']){
+   a.match(expectedTarget[name],/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u);
+   a.equal(role[name],expectedTarget[name]);
+  }
+ }else{
  a.equal(role.projectId,'49fc9197-07c9-45c7-b528-57d0393c2cca');
  a.equal(role.environmentId,'666e1624-a1eb-4e94-8e16-5ed73ad4b4af');a.equal(role.serviceId,'fda2d2e9-d5ae-47b5-9cc1-42b371eaa4fb');
+ }
  for(const [key,v]of Object.entries({RAILWAY_PROJECT_ID:role.projectId,RAILWAY_ENVIRONMENT_ID:role.environmentId,RAILWAY_SERVICE_ID:role.serviceId}))a.equal(process.env[key],v);
  a.match(process.env.RAILWAY_DEPLOYMENT_ID||'',/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u);
  a.match(role.applicationSource,/^[a-f0-9]{40}$/u);a.equal(process.env.RAILWAY_GIT_COMMIT_SHA,role.applicationSource);
@@ -51,7 +59,7 @@ function main(){
   uid:process.getuid(),gid:process.getgid(),node:process.versions.node,abi:process.versions.modules,nativePackage:packageJson.version,nativeSha256:nativeHash,python,
   volumeMounted:false,databaseOpened:false,applicationImported:false,providerRequests:0,filesystemWrites:0,
   scope:'Built image/source and ABI qualification only. Keeper hold is not normal application readiness; full migration, configuration and activation gates remain.'};
- process.stdout.write(JSON.stringify(proof)+'\n');return proof;
+ if(emit)process.stdout.write(JSON.stringify(proof)+'\n');return proof;
 }
 if(require.main===module){
  main();

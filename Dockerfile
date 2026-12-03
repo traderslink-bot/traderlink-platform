@@ -24,6 +24,7 @@ RUN node scripts/platform/build-erasure-worker.cjs --out-dir /app/erasure-worker
 RUN node scripts/platform/build-journal-demo-worker.cjs /app/demo-worker/journal-demo-setup.cjs
 RUN node scripts/platform/build-news-maintenance-command-20261028.cjs
 ARG RAILWAY_GIT_COMMIT_SHA
+ARG TRADERLINK_213_ISOLATED_IMAGE_TARGET
 RUN node scripts/platform/build-combined-213-release-20261130.cjs
 
 FROM base AS runtime
